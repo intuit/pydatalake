@@ -1,0 +1,35 @@
+name: Bug report
+description: Something is not working as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest snippet or CLI command that shows the problem.
+      render: python
+  - type: input
+    id: version
+    attributes:
+      label: pydatalake version
+      description: Output of `pydatalake version`
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: [sqlwarehouse, sparkremote, athena, duckdb, bigquery, not backend-specific]
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version and OS

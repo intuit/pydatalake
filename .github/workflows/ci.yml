@@ -1,0 +1,165 @@
+name: CI
+
+# Scope: lint + py3.11-3.14 test matrix + package build + docs build.
+#
+# uv provides the interpreters for the matrix; poetry + tox stay in charge of
+# dependency installs and running the suites.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  PY_COLORS: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Set up Python 3.11
+        run: |
+          uv python install 3.11
+          echo "$(dirname "$(uv python find 3.11)")" >> "$GITHUB_PATH"
+          # uv tool install places executables (poetry, tox) here.
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install poetry and tox
+        # uv-managed interpreters are PEP 668 externally-managed, so `pip
+        # install` into them is refused. Install poetry/tox as uv tools
+        # (isolated envs, on PATH).
+        run: |
+          uv tool install "poetry~=2.3.2"
+          uv tool install "tox>=4.24.2,<5.0.0"
+          poetry --version
+          tox --version
+      # tox -e lint installs the project extras (-E local -E dev -E test) itself.
+      - name: Lint
+        run: poetry run tox -e lint
+
+  test:
+    name: test (${{ matrix.py }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Coverage is collected on a single leg (3.11) — it's effectively
+        # identical across versions, so instrumenting all five wastes time.
+        # The others run plain pytest via PYTEST_COV_ARGS="" (see tox.ini).
+        include:
+          # cov_args is passed verbatim as PYTEST_COV_ARGS. tox treats a
+          # set-but-empty value as "no args", so the coverage leg must spell
+          # the flags out (it can't fall back to tox's default once the var is
+          # set); the other legs pass a blank space to skip coverage entirely.
+          - py: "3.11"
+            toxenv: py311
+            cov: true
+            cov_args: "--cov=pydatalake --cov-report html:htmlcov_py311 --cov-report term --cov-report xml:coverage_py311.xml"
+          - { py: "3.12", toxenv: py312, cov: false, cov_args: " " }
+          - { py: "3.13", toxenv: py313, cov: false, cov_args: " " }
+          - { py: "3.14", toxenv: py314, cov: false, cov_args: " " }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Set up Python ${{ matrix.py }}
+        run: |
+          uv python install ${{ matrix.py }}
+          echo "$(dirname "$(uv python find ${{ matrix.py }})")" >> "$GITHUB_PATH"
+          # uv tool install places executables (poetry, tox) here.
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install poetry and tox
+        run: |
+          uv tool install "poetry~=2.3.2"
+          uv tool install "tox>=4.24.2,<5.0.0"
+          poetry --version
+          tox --version
+      # tox [testenv] installs -E local -E test -E notebook itself.
+      # Only the cov leg instruments coverage (see matrix cov_args + tox.ini).
+      - name: Test (tox ${{ matrix.toxenv }})
+        env:
+          PYTEST_COV_ARGS: ${{ matrix.cov_args }}
+        run: poetry run tox -e ${{ matrix.toxenv }}
+      - name: Upload coverage
+        if: matrix.cov
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.toxenv }}
+          path: |
+            coverage_${{ matrix.toxenv }}.xml
+            htmlcov_${{ matrix.toxenv }}/
+          if-no-files-found: ignore
+
+  # Publishes the coverage summary to the job summary.
+  # external service or token). Aggregates the per-leg coverage XML and checks
+  # the project line-coverage threshold. Non-blocking by default, matching
+  # A shortfall is a warning, not a failed build.
+  coverage:
+    runs-on: ubuntu-latest
+    needs: test
+    if: always()   # report even if a test leg failed
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download coverage artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: _coverage   # each coverage-<env> artifact lands in its own subdir
+      - name: Report coverage
+        run: |
+          python3 scripts/coverage_report.py --threshold 85 --glob "_coverage/**/coverage_*.xml"
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Set up Python 3.11
+        run: |
+          uv python install 3.11
+          echo "$(dirname "$(uv python find 3.11)")" >> "$GITHUB_PATH"
+          # uv tool install places the poetry executable here.
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install poetry
+        run: |
+          uv tool install "poetry~=2.3.2"
+          poetry --version
+      - name: Build
+        run: |
+          poetry build
+          ls -ltr dist/
+      - name: Upload dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Set up Python 3.11
+        run: |
+          uv python install 3.11
+          echo "$(dirname "$(uv python find 3.11)")" >> "$GITHUB_PATH"
+          # uv tool install places the poetry executable here.
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install poetry
+        run: |
+          uv tool install "poetry~=2.3.2"
+          poetry --version
+      # docs is not tox-driven, so install the docs extra explicitly.
+      - name: Build docs
+        run: |
+          poetry install -E docs
+          poetry run mkdocs build --strict

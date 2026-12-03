@@ -1,0 +1,102 @@
+<svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Python floating in a lake">
+  <defs>
+    <!-- Sky / background gradient -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F2640"/>
+      <stop offset="1" stop-color="#1B3A5C"/>
+    </linearGradient>
+    <!-- Lake water gradient -->
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E75B6"/>
+      <stop offset="1" stop-color="#1B3A5C"/>
+    </linearGradient>
+    <!-- Python mark gradients -->
+    <linearGradient id="snakeBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3D8BD4"/>
+      <stop offset="1" stop-color="#2E75B6"/>
+    </linearGradient>
+    <linearGradient id="snakeAmber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F0A92A"/>
+      <stop offset="1" stop-color="#D4910A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="640" fill="url(#sky)"/>
+
+  <!-- Soft accent glow -->
+  <circle cx="640" cy="230" r="280" fill="#5E35B1" opacity="0.12"/>
+
+  <!-- Lake: layered water bands in lower half -->
+  <g>
+    <path d="M0 430 Q 320 405 640 430 T 1280 430 L 1280 640 L 0 640 Z" fill="url(#water)"/>
+    <path d="M0 470 Q 360 452 720 472 T 1280 468 L 1280 640 L 0 640 Z" fill="#225C92" opacity="0.6"/>
+    <path d="M0 520 Q 300 506 640 522 T 1280 518 L 1280 640 L 0 640 Z" fill="#1B3A5C" opacity="0.7"/>
+  </g>
+
+  <!-- Water surface ripples -->
+  <g stroke="#7FB2E0" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round">
+    <path d="M210 500 q 30 -12 60 0 t 60 0"/>
+    <path d="M840 540 q 30 -12 60 0 t 60 0"/>
+    <path d="M1010 480 q 24 -10 48 0 t 48 0"/>
+  </g>
+
+  <!-- Reflection ripples beneath the floating Python -->
+  <g stroke="#7FB2E0" stroke-width="4" fill="none" opacity="0.4" stroke-linecap="round">
+    <path d="M540 448 q 50 -16 100 0 t 100 0"/>
+    <path d="M575 478 q 35 -12 70 0 t 70 0"/>
+  </g>
+
+  <!-- Python mark: two interlocking rounded coils, floating, centered -->
+  <g transform="translate(566 188) scale(1.15)">
+    <!-- Upper (blue) coil -->
+    <path fill="url(#snakeBlue)" d="
+      M95 0
+      C 60 0 38 18 38 52
+      L 38 78
+      L 110 78
+      L 110 96
+      L 24 96
+      C -2 96 -14 74 -14 52
+      L -14 44
+      C -14 14 14 -4 60 -4
+      L 95 -4
+      C 132 -4 152 14 152 50
+      L 152 78
+      L 130 78
+      L 130 52
+      C 130 30 118 18 95 18
+      L 64 18
+      C 50 18 48 28 48 38
+      L 86 38
+      C 92 38 95 34 95 28
+      L 95 0 Z"/>
+    <circle cx="64" cy="9" r="8" fill="#FFFFFF" opacity="0.95"/>
+
+    <!-- Lower (amber) coil, point-symmetric to the blue one -->
+    <g transform="rotate(180 69 92)">
+      <path fill="url(#snakeAmber)" d="
+        M95 0
+        C 60 0 38 18 38 52
+        L 38 78
+        L 110 78
+        L 110 96
+        L 24 96
+        C -2 96 -14 74 -14 52
+        L -14 44
+        C -14 14 14 -4 60 -4
+        L 95 -4
+        C 132 -4 152 14 152 50
+        L 152 78
+        L 130 78
+        L 130 52
+        C 130 30 118 18 95 18
+        L 64 18
+        C 50 18 48 28 48 38
+        L 86 38
+        C 92 38 95 34 95 28
+        L 95 0 Z"/>
+      <circle cx="64" cy="9" r="8" fill="#3A2700" opacity="0.95"/>
+    </g>
+  </g>
+</svg>
