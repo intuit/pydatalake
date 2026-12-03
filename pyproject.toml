@@ -115,6 +115,8 @@ docs = [
     "mkdocs-gen-files >=0.5,<1",
     "mkdocs-literate-nav >=0.6,<1",
     "mkdocs-section-index >=0.3,<1",
+    # 12.x changed Highlight's signature; mkdocstrings <1 still calls the old one.
+    "pymdown-extensions >=10,<12",
 ]
 
 [project.urls]

@@ -28,7 +28,7 @@ from pathlib import Path
 
 def _rate(xml_path: str) -> tuple[int, int]:
     """Return ``(lines_covered, lines_valid)`` from a Cobertura XML file."""
-    root = ET.parse(xml_path)  # noqa: S314 - CI-generated coverage XML, not untrusted.getroot()
+    root = ET.parse(xml_path).getroot()  # noqa: S314 - CI-generated coverage XML, not untrusted.
     valid = int(root.get("lines-valid", 0))
     covered = int(root.get("lines-covered", 0))
     return covered, valid
