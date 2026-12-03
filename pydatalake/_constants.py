@@ -1,0 +1,194 @@
+"""Default constants for pydatalake backends and authentication.
+
+None of these defaults point at a real deployment. Every value is either a
+neutral placeholder or ``None``, and each one can be overridden three ways
+(highest precedence first):
+
+1. an explicit argument to :class:`~pydatalake.DataFetcher` or a backend,
+2. a key in the user config file ``~/.pydatalake.toml``,
+3. a team preset from :data:`TEAM_PRESETS` (see :func:`_load_team_presets`).
+
+Constants documented as "no default" are ``None`` here; backends raise a
+:class:`~pydatalake.exceptions.ConfigurationError` naming the missing config
+key rather than silently guessing a value.
+"""
+
+import dataclasses
+import os
+import tomllib
+from pathlib import Path
+
+# Package identity
+PACKAGE_NAME = "pydatalake"
+
+# Databricks defaults. There is no universal workspace, so the host and SQL
+# warehouse path have no default -- configure them via ``pydatalake login``.
+DEFAULT_DBX_HOST: str | None = None
+DEFAULT_DBX_PROFILE = "pydatalake"
+DEFAULT_DBX_SERVER_HOSTNAME: str | None = None
+DEFAULT_DBX_HTTP_PATH: str | None = None
+
+# Databricks remote (sparkremote) query execution timeout (10 min)
+DEFAULT_SPARKREMOTE_TIMEOUT_SECONDS = 600
+
+# Athena / AWS defaults
+DEFAULT_DATABASE = "default"
+DEFAULT_DATA_SOURCE = "AwsDataCatalog"  # the standard Glue catalog name
+DEFAULT_WORKGROUP = "primary"  # the workgroup every Athena account starts with
+DEFAULT_AWS_PROFILE = "default"
+DEFAULT_REGION = os.environ.get("AWS_DEFAULT_REGION", "us-east-1")
+DEFAULT_AWS_ACCOUNT_ID: str | None = None
+DEFAULT_AWS_ROLE: str | None = None
+
+# BigQuery defaults
+DEFAULT_BIGQUERY_PROJECT: str | None = None
+DEFAULT_BIGQUERY_DATASET: str | None = None
+DEFAULT_BIGQUERY_LOCATION = "US"
+
+
+# Team presets
+@dataclasses.dataclass(frozen=True)
+class TeamPreset:
+    """Predefined configuration bundle for a team.
+
+    Databricks fields are optional.  When ``None`` the team login flow
+    delegates to the interactive ``_login_databricks()`` path so each
+    user can pick their own cluster / warehouse.
+    """
+
+    # Databricks (None → interactive login)
+    host: str | None = None
+    profile: str | None = None
+    cluster_id: str | None = None  # None → interactive cluster selection after OAuth
+
+    # SQL Warehouse (None → interactive login)
+    server_hostname: str | None = None
+    http_path: str | None = None
+
+    # Help text shown when user lacks access (None → generic message)
+    access_help: str | None = None
+
+    # Athena (None → team has no AWS access)
+    aws_account_id: str | None = None
+    aws_role: str | None = None
+    aws_profile: str | None = None
+    workgroup: str | None = None
+    data_source: str | None = None  # None → falls back to DEFAULT_DATA_SOURCE
+
+    @property
+    def has_databricks(self) -> bool:
+        """Return ``True`` when the preset includes Databricks config."""
+        return self.host is not None and self.profile is not None
+
+    @property
+    def has_aws(self) -> bool:
+        """Return ``True`` when the preset includes AWS/Athena config."""
+        return self.aws_account_id is not None and self.aws_role is not None
+
+    def to_config(self) -> dict[str, dict[str, str]]:
+        """Convert to the nested dict format that ``update_config()`` expects."""
+        cfg: dict[str, dict[str, str]] = {}
+        if self.has_aws:
+            cfg["athena"] = {
+                "aws_account_id": self.aws_account_id,
+                "aws_role": self.aws_role,
+                "aws_profile": self.aws_profile or DEFAULT_AWS_PROFILE,
+                "workgroup": self.workgroup or DEFAULT_WORKGROUP,
+            }
+            if self.data_source is not None:
+                cfg["athena"]["data_source"] = self.data_source
+        if self.host is not None and self.profile is not None:
+            cfg["databricks"] = {"host": self.host, "profile": self.profile}
+            if self.cluster_id is not None:
+                cfg["databricks"]["cluster_id"] = self.cluster_id
+        if self.server_hostname is not None and self.http_path is not None:
+            cfg["databricks_sql"] = {
+                "server_hostname": self.server_hostname,
+                "http_path": self.http_path,
+            }
+        return cfg
+
+
+# User-supplied team presets. No presets ship with the package -- a preset
+# bundles one organisation's workspace hosts, warehouse IDs, AWS accounts and
+# IAM roles, which are deployment-specific by nature. Point
+# ``PYDATALAKE_TEAMS_FILE`` at your own file to share one across a team.
+TEAMS_FILE_ENV_VAR = "PYDATALAKE_TEAMS_FILE"
+DEFAULT_TEAMS_FILE = Path.home() / ".pydatalake-teams.toml"
+
+
+def _teams_file() -> Path:
+    """Return the path to the team presets file.
+
+    Resolution order: the ``PYDATALAKE_TEAMS_FILE`` environment variable, then
+    :data:`DEFAULT_TEAMS_FILE` (``~/.pydatalake-teams.toml``).
+    """
+    override = os.environ.get(TEAMS_FILE_ENV_VAR)
+    return Path(override).expanduser() if override else DEFAULT_TEAMS_FILE
+
+
+def _load_team_presets() -> dict[str, TeamPreset]:
+    """Load team presets from the user's team presets file.
+
+    Returns an empty mapping when the file is absent -- presets are optional,
+    and ``pydatalake login`` falls back to its interactive flow without them.
+    A malformed or unreadable file is also treated as "no presets" so a bad
+    config can never stop the package from importing.
+
+    The TOML file uses nested sub-tables per team::
+
+        [team-name.databricks]
+        host = "https://example.cloud.databricks.com"
+        profile = "pydatalake"
+
+        [team-name.aws]
+        account_id = "000000000000"
+        role = "my_analyst_role"
+
+    Returns
+    -------
+    dict[str, TeamPreset]
+        Mapping of team name to its preset; empty when no file is present.
+    """
+    path = _teams_file()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    presets: dict[str, TeamPreset] = {}
+    for name, sections in data.items():
+        if not isinstance(sections, dict):
+            continue
+        dbx = sections.get("databricks", {})
+        aws = sections.get("aws")  # None when sub-table is omitted
+        if aws is not None:
+            aws_kw: dict[str, str | None] = {
+                "aws_account_id": aws.get("account_id", DEFAULT_AWS_ACCOUNT_ID),
+                "aws_role": aws.get("role", DEFAULT_AWS_ROLE),
+                "aws_profile": aws.get("profile", DEFAULT_AWS_PROFILE),
+                "workgroup": aws.get("workgroup", DEFAULT_WORKGROUP),
+                "data_source": aws.get("data_source"),  # None → DEFAULT_DATA_SOURCE
+            }
+        else:
+            aws_kw = {}
+        presets[name] = TeamPreset(
+            host=dbx.get("host"),
+            profile=dbx.get("profile"),
+            cluster_id=dbx.get("cluster_id"),
+            server_hostname=dbx.get("server_hostname"),
+            http_path=dbx.get("http_path"),
+            access_help=dbx.get("access_help"),
+            **aws_kw,
+        )
+    return presets
+
+
+TEAM_PRESETS: dict[str, TeamPreset] = _load_team_presets()
+
+# Timezone defaults
+DEFAULT_SOURCE_TIMEZONE = "America/Los_Angeles"
+
+# Cache defaults
+DEFAULT_ATHENA_CACHE_SECONDS = 300  # client-side awswrangler cache (5 min)
+DEFAULT_ATHENA_RESULT_REUSE_MINUTES = 60  # server-side Athena result reuse (1 hour)
+DEFAULT_QUERY_CACHE_SECONDS = 300  # disk-based parquet cache (5 min)

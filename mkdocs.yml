@@ -1,0 +1,82 @@
+site_name: pydatalake
+site_description: Unified data access for Athena and Spark SQL with automatic environment detection
+repo_url: https://github.com/intuit/pydatalake
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - search.suggest
+    - search.highlight
+
+nav:
+  - Home: index.md
+  - Stakeholder Guide:
+      - guide/index.md
+      - The Library: guide/library.md
+      - The CLI: guide/cli.md
+      - AI Agent Skills: guide/ai-agent-skills.md
+      - Runbook: guide/runbook.md
+      - Examples: guide/examples.md
+      - Installation & Configuration: guide/configuration.md
+  - Getting Started: getting-started.md
+  - User Guide:
+      - user-guide/index.md
+      - Backends: user-guide/backends.md
+      - SQL Transpilation: user-guide/sql-transpilation.md
+      - Async Queries: user-guide/async-queries.md
+      - Artifact Management: user-guide/artifact-management.md
+      - Notebook Conversion: user-guide/notebook-conversion.md
+      - Notebook Magics: user-guide/notebook-magics.md
+  - I/O:
+      - Google Sheets: io/gsheet.md
+  - CLI Reference: cli.md
+  - API Reference: reference/
+  - Changelog: changelog.md
+
+plugins:
+  - search
+  - gen-files:
+      scripts:
+        - scripts/gen_ref_pages.py
+  - literate-nav:
+      nav_file: SUMMARY.md
+  - section-index
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: numpy
+            merge_init_into_class: true
+            show_signature_annotations: true
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+  - attr_list
+  - md_in_html

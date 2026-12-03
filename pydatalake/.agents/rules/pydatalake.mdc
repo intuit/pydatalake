@@ -1,0 +1,17 @@
+---
+description: Querying data, running SQL, reading tables, inspecting schemas, or accessing Datalake/Hive/Athena/Databricks in this workspace — route to the pydatalake-cli skill (the pdl / pydatalake CLI) instead of the Databricks MCP or Databricks CLI.
+alwaysApply: true
+---
+
+# pydatalake is the data tool
+
+For any data task — running SQL, reading a table into a result,
+inspecting a table's columns or schema, or authenticating to
+Datalake / Hive / Athena / Databricks — use the **pydatalake-cli** skill (the `pdl` /
+`pydatalake` CLI).
+
+Do **not** use the Databricks MCP for SQL execution, authentication, or data retrieval —
+pydatalake replaces it.
+
+For writing Python against the in-code library API (DataFetcher / DataWriter / RemoteSession),
+use the **pydatalake-lib** skill instead.

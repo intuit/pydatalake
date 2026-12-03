@@ -1,0 +1,76 @@
+%%{init: {
+  "theme": "base",
+  "flowchart": { "nodeSpacing": 60, "rankSpacing": 70, "curve": "basis" },
+  "themeVariables": {
+    "primaryTextColor": "#333333",
+    "lineColor": "#555555",
+    "edgeLabelBackground": "#EEEEEEDD",
+    "fontSize": "18px",
+    "fontFamily": "Jetbrains Mono"
+  }
+}}%%
+
+flowchart TB
+    subgraph USERS[" "]
+        direction LR
+        DS["<b>Data Scientist</b>"]
+        TERM["<b>Terminal / Scripts</b>"]
+        AI["<b>AI Agent</b>"]
+    end
+
+    subgraph INTERFACES[" "]
+        direction LR
+        LIB["<b>Library</b>"]
+        CLI["<b>CLI&nbsp;&nbsp;&nbsp;&nbsp;</b>"]
+        SKILL["<b>Skill</b><br/><i>Knowledge layer</i>"]
+    end
+
+    DS --> LIB
+    TERM --> CLI
+    AI --> SKILL
+
+    SKILL -.->|"runs"| CLI
+    SKILL -.->|"imports"| LIB
+
+    subgraph ENGINE[" "]
+        CORE["<b>Core Engine</b><br/>DataFetcher · Transpiler · Cache · Auto-Detect"]
+    end
+
+    LIB --> CORE
+    CLI --> CORE
+
+    subgraph BACKENDS[" "]
+        direction LR
+        subgraph LOCAL["<b>Local</b>"]
+            direction LR
+            ATH["<b>Athena</b>"]
+            SPK["<b>Spark Cluster</b>"]
+            SQLWH["<b>SQL Warehouse</b>"]
+        end
+        DBR["<b>Databricks Runtime</b>"]
+    end
+
+    CORE --> ATH
+    CORE --> SPK
+    CORE --> SQLWH
+    CORE --> DBR
+
+    classDef userNode fill:#1B3A5C,stroke:#0F2640,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef skillNode fill:#5E35B1,stroke:#4527A0,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef cliNode fill:#D4910A,stroke:#B07608,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef libNode fill:#2E75B6,stroke:#1B3A5C,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef coreNode fill:#2E75B6,stroke:#1B3A5C,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef beNode fill:#375623,stroke:#2D4519,color:#FFF,stroke-width:2px,rx:4,ry:4
+    classDef localBox fill:none,stroke:#375623,stroke-width:1px,stroke-dasharray:4 4,color:#375623
+    classDef invis fill:none,stroke:none
+
+    class DS,TERM,AI userNode
+    class SKILL skillNode
+    class CLI cliNode
+    class LIB libNode
+    class CORE coreNode
+    class ATH,SPK,SQLWH,DBR beNode
+    class USERS,INTERFACES,ENGINE,BACKENDS invis
+    class LOCAL localBox
+
+    linkStyle 3,4 stroke:#5E35B1,stroke-width:1.5px,stroke-dasharray:5 5
