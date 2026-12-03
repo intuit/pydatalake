@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
       - name: Set up Python 3.11
         run: |
           uv python install 3.11
@@ -62,6 +65,9 @@ jobs:
           - { py: "3.14", toxenv: py314, cov: false, cov_args: " " }
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
       - name: Set up Python ${{ matrix.py }}
         run: |
           uv python install ${{ matrix.py }}
@@ -112,6 +118,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
       - name: Set up Python 3.11
         run: |
           uv python install 3.11
@@ -136,6 +145,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
       - name: Set up Python 3.11
         run: |
           uv python install 3.11
