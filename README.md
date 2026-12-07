@@ -886,8 +886,9 @@ For additional installation options, see the [Poetry docs](https://python-poetry
 
 ## Publishing
 
-Releases are tagged and published to PyPI by a maintainer. The version in
-`pyproject.toml` and the matching `CHANGELOG.md` entry are updated as part of each release.
+Releases are published to PyPI by a maintainer: publishing a GitHub Release tagged `vX.Y.Z`
+runs the [`Release`](.github/workflows/release.yml) workflow. The version in `pyproject.toml`
+and the matching `CHANGELOG.md` entry are updated as part of each release.
 
 ## Contributing
 
