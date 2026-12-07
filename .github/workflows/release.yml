@@ -1,0 +1,149 @@
+name: Release
+
+# Publishes pydatalake to PyPI using Trusted Publishing (OIDC): no API tokens
+# are stored in the repo.
+#
+#   * Publishing a GitHub Release (tag vX.Y.Z)  -> build, verify, upload to PyPI,
+#                                                  attach the dist files to the release.
+#   * Manual run (Actions tab, workflow_dispatch) -> build, verify, upload to TestPyPI
+#                                                  (a dry run; never touches real PyPI).
+#
+# Before tagging, bump `version` in pyproject.toml and add the CHANGELOG.md entry;
+# the build fails if the tag doesn't match the version.
+#
+# One-time setup (re-create from these values if ever lost):
+#   * GitHub, Settings -> Environments: `pypi` and `testpypi` (required reviewers on
+#     `pypi` gate every real upload).
+#   * PyPI and TestPyPI, Publishing -> trusted publisher: owner `intuit`, repository
+#     `pydatalake`, workflow `release.yml`, environment `pypi` / `testpypi` respectively.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two publishes for the same ref at once, and never cancel one midway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Set up Python 3.11
+        run: |
+          uv python install 3.11
+          dirname "$(uv python find 3.11)" >> "$GITHUB_PATH"
+          # uv tool install places the poetry executable here.
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install poetry
+        run: |
+          uv tool install "poetry~=2.3.2"
+          poetry --version
+
+      # A release tag must name the version being shipped: v0.2.0 <-> version = "0.2.0".
+      # Catches a forgotten pyproject bump before anything reaches PyPI.
+      - name: Check tag matches pyproject version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "tag=${TAG} pyproject=${version}"
+          if [ "${TAG#v}" != "${version}" ]; then
+            echo "::error::Release tag '${TAG}' does not match pyproject.toml version '${version}'. Expected tag 'v${version}'."
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          poetry build
+          ls -l dist/
+
+      - name: Check package metadata
+        run: uvx twine check --strict dist/*
+
+      # Install the built wheel into a clean venv (base deps only) and make sure
+      # it imports, the CLI starts, and the agent skills shipped inside it.
+      - name: Smoke-test the wheel
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke/bin/python" dist/*.whl
+          "$RUNNER_TEMP/smoke/bin/python" -c "import pydatalake; print('import ok')"
+          "$RUNNER_TEMP/smoke/bin/pydatalake" --help > /dev/null
+          "$RUNNER_TEMP/smoke/bin/pdl" --help > /dev/null
+          for skill in pydatalake-lib pydatalake-cli; do
+            unzip -l dist/*.whl | grep -q "pydatalake/.agents/skills/${skill}/SKILL.md" \
+              || { echo "::error::${skill}/SKILL.md missing from wheel"; exit 1; }
+          done
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-testpypi:
+    name: Publish to TestPyPI
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'intuit/pydatalake'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/pydatalake
+    permissions:
+      id-token: write   # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # TestPyPI never lets a version be re-uploaded; don't fail a repeat dry run.
+          skip-existing: true
+
+  publish-pypi:
+    name: Publish to PyPI
+    if: github.event_name == 'release' && github.repository == 'intuit/pydatalake'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pydatalake
+    permissions:
+      id-token: write   # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  release-assets:
+    name: Attach dist to GitHub Release
+    if: github.event_name == 'release'
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # upload release assets
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
