@@ -6,16 +6,22 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from pydatalake._constants import (
+    DEFAULT_AWS_ACCOUNT_ID,
+    DEFAULT_AWS_PROFILE,
+    DEFAULT_AWS_ROLE,
+)
 from pydatalake._lazy import install_extras_hint, lazy_import
 from pydatalake.auth import validate_credentials
+from pydatalake.dbx._config import get_athena_config
 
 boto3 = lazy_import("boto3")
 
 _logger = logging.getLogger(__name__)
 
 
-def _get_s3_client() -> Any:
-    """Return an S3 client, resolving ``boto3`` on first use."""
+def _get_s3_client(aws_profile: str = DEFAULT_AWS_PROFILE) -> Any:
+    """Return an S3 client for *aws_profile*, resolving ``boto3`` on first use."""
     try:
         boto3._resolve()
     except ImportError as exc:
@@ -23,7 +29,22 @@ def _get_s3_client() -> Any:
             "boto3 is required for artifact upload/download but is not installed.\n"
             f"{install_extras_hint('athena', 'duckdb', 'local')}"
         ) from exc
-    return boto3.Session().client("s3")
+    # The default profile need not exist: credentials may come from the environment.
+    profile = None if aws_profile == DEFAULT_AWS_PROFILE else aws_profile
+    return boto3.Session(profile_name=profile).client("s3")
+
+
+def _check_credentials(force_auth: bool = False) -> str:
+    """Verify AWS credentials for the ``[athena]`` config and return its profile."""
+    config = get_athena_config()
+    profile = config.get("aws_profile", DEFAULT_AWS_PROFILE)
+    validate_credentials(
+        config.get("aws_account_id", DEFAULT_AWS_ACCOUNT_ID),
+        config.get("aws_role", DEFAULT_AWS_ROLE),
+        profile,
+        force_auth=force_auth,
+    )
+    return profile
 
 
 def upload_artifact(
@@ -64,8 +85,7 @@ def upload_artifact(
             f"suffix of s3_object_key {s3_object_key.suffix}"
         )
 
-    validate_credentials(force_auth=force_auth)
-    s3_client = _get_s3_client()
+    s3_client = _get_s3_client(_check_credentials(force_auth))
     s3_client.upload_file(str(local_path), s3_bucket, str(s3_object_key))
     _logger.info("Uploaded artifact to s3://%s/%s", s3_bucket, s3_object_key)
 
@@ -98,8 +118,7 @@ def download_artifact(
     Path
         The local path of the downloaded artifact
     """
-    validate_credentials()
-    s3_client = _get_s3_client()
+    s3_client = _get_s3_client(_check_credentials())
 
     if local_path is None:
         # get suffix from s3_object_key

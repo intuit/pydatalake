@@ -21,6 +21,10 @@ from pathlib import Path
 # Package identity
 PACKAGE_NAME = "pydatalake"
 
+# Links shown in the CLI help footer.
+DOCS_URL = "https://github.com/intuit/pydatalake"
+SUPPORT_URL = "https://github.com/intuit/pydatalake/issues"
+
 # Databricks defaults. There is no universal workspace, so the host and SQL
 # warehouse path have no default -- configure them via ``pydatalake login``.
 DEFAULT_DBX_HOST: str | None = None

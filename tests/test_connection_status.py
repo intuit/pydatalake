@@ -426,6 +426,18 @@ class TestPrintInfoFooter:
         output = buf.getvalue()
         assert "/issues" in output
 
+    def test_links_can_be_overridden(self, monkeypatch):
+        from pydatalake import _constants
+
+        monkeypatch.setattr(_constants, "DOCS_URL", "https://docs.example.com")
+        monkeypatch.setattr(_constants, "SUPPORT_URL", "#help-channel")
+        c, buf = _capture_console()
+        print_info_footer(c)
+        output = buf.getvalue()
+        assert "https://docs.example.com" in output
+        assert "#help-channel" in output
+        assert "github.com" not in output
+
 
 class TestStatusCommand:
     def test_status_all_connected_exits_0(self):

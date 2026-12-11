@@ -15,6 +15,7 @@ from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
 
+from pydatalake import _constants
 from pydatalake._internal.connection_status import (
     _CLI_CONNECTION_NAMES,
     _DISPLAY_NAMES,
@@ -227,9 +228,6 @@ def _is_help_invocation() -> bool:
     return all(a in ("--help", "-h") for a in args)
 
 
-_DOCS_URL = "https://github.com/intuit/pydatalake"
-
-
 def print_info_footer(console: Console) -> None:
     """Render static info footer with usage hints, docs link, and support channel."""
     console.print()
@@ -241,6 +239,6 @@ def print_info_footer(console: Console) -> None:
         "[dim]    so repeated queries return instantly.[/dim]"
     )
     console.print()
-    console.print(f"[dim]📄  Docs & User Guide[/dim]\n" f"[dim]    {_DOCS_URL}[/dim]")
+    console.print(f"[dim]📄  Docs & User Guide[/dim]\n[dim]    {_constants.DOCS_URL}[/dim]")
     console.print()
-    console.print(f"[dim]💬  Need help?  →  {_DOCS_URL}/issues[/dim]")
+    console.print(f"[dim]💬  Need help?  →  {_constants.SUPPORT_URL}[/dim]")
