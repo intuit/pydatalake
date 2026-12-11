@@ -12,6 +12,39 @@ from pydatalake.core import _artifact as _artifact_mod
 from pydatalake.core._artifact import download_artifact, upload_artifact
 
 
+@pytest.fixture(autouse=True)
+def athena_config():
+    """Keep the tests off the real ``~/.pydatalake.toml``."""
+    config: dict[str, str] = {}
+    with patch.object(_artifact_mod, "get_athena_config", return_value=config):
+        yield config
+
+
+@pytest.mark.parametrize(
+    ("config", "force_auth", "expected"),
+    [
+        (
+            {"aws_account_id": "000000000000", "aws_role": "my_role", "aws_profile": "corp"},
+            True,
+            ("000000000000", "my_role", "corp"),
+        ),
+        ({}, False, (None, None, "default")),
+    ],
+)
+def test_check_credentials_uses_the_athena_config(athena_config, config, force_auth, expected):
+    athena_config.update(config)
+    with patch.object(_artifact_mod, "validate_credentials") as validate:
+        assert _artifact_mod._check_credentials(force_auth) == expected[2]
+    validate.assert_called_once_with(*expected, force_auth=force_auth)
+
+
+@pytest.mark.parametrize(("aws_profile", "session_profile"), [("corp", "corp"), ("default", None)])
+def test_get_s3_client_uses_a_non_default_profile(aws_profile, session_profile):
+    with patch.object(_artifact_mod, "boto3") as mock_boto3:
+        _artifact_mod._get_s3_client(aws_profile)
+    mock_boto3.Session.assert_called_once_with(profile_name=session_profile)
+
+
 class TestUploadArtifact:
     """Test the upload_artifact function."""
 
