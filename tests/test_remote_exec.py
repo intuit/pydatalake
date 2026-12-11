@@ -480,12 +480,13 @@ def test_on_cluster_resolved_not_called_when_cluster_not_running():
     assert calls == []
 
 
-def _make_running_cluster_mock(cluster_id, cluster_name):
+def _make_running_cluster_mock(cluster_id, cluster_name, source="UI"):
     """Helper: a minimal mock cluster object with RUNNING state."""
     c = MagicMock()
     c.cluster_id = cluster_id
     c.cluster_name = cluster_name
     c.state = _mock_state("RUNNING")
+    c.cluster_source = _mock_state(source)
     return c
 
 
@@ -547,6 +548,15 @@ def test_run_with_fallback_no_running_clusters_raises():
     with patch.dict("sys.modules", modules):
         with pytest.raises(ClusterNotRunningError, match="no other running clusters"):
             run_with_fallback("print('hi')", "cluster-primary")
+
+
+def test_run_with_fallback_ignores_job_clusters():
+    """A running job cluster is not a fallback."""
+    mock_ws, _, modules = _make_mock_sdk(cluster_state="TERMINATED")
+    mock_ws.clusters.list.return_value = [_make_running_cluster_mock("job-1", "job", "JOB")]
+
+    with patch.dict("sys.modules", modules), pytest.raises(ClusterNotRunningError):
+        run_with_fallback("print('hi')", "cluster-primary")
 
 
 def test_run_with_fallback_on_fallback_callback():

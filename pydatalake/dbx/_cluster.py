@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
 _logger = logging.getLogger(__name__)
 
@@ -20,6 +22,35 @@ class ClusterInfo:
     cluster_id: str
     name: str
     state: str
+
+
+def to_interactive_clusters(sdk_clusters: Iterable[Any]) -> list[ClusterInfo]:
+    """Snapshot UI/API-created SDK clusters as ``ClusterInfo``, dropping job clusters."""
+    return [
+        ClusterInfo(
+            cluster_id=c.cluster_id,
+            name=c.cluster_name or "unknown",
+            state=c.state.value if c.state else "UNKNOWN",
+        )
+        for c in sdk_clusters
+        if getattr(c.cluster_source, "value", None) in _INTERACTIVE_SOURCES
+    ]
+
+
+def cluster_preference_key(cluster: ClusterInfo) -> tuple[bool, str]:
+    """Sort key ranking clusters: RUNNING first, then by name."""
+    return (cluster.state != "RUNNING", cluster.name.casefold())
+
+
+def pick_running_alternative(
+    clusters: Iterable[ClusterInfo], exclude_id: str
+) -> ClusterInfo | None:
+    """Return the first RUNNING cluster by name other than *exclude_id*, or ``None``."""
+    return min(
+        (c for c in clusters if c.state == "RUNNING" and c.cluster_id != exclude_id),
+        key=cluster_preference_key,
+        default=None,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,16 +109,7 @@ def _fetch_clusters(
 
     try:
         w = WorkspaceClient(**_workspace_client_kwargs(host, profile))
-        sdk_clusters = w.clusters.list()
-        clusters = [
-            ClusterInfo(
-                cluster_id=c.cluster_id,
-                name=c.cluster_name or "unknown",
-                state=c.state.value if c.state else "UNKNOWN",
-            )
-            for c in sdk_clusters
-            if getattr(c.cluster_source, "value", None) in _INTERACTIVE_SOURCES
-        ]
+        clusters = to_interactive_clusters(w.clusters.list())
     except Exception as exc:
         _logger.warning("Failed to list clusters: %s", exc)
         return []
@@ -223,12 +245,8 @@ def resolve_cluster(
     # Find a running alternative (alphabetical by name), unless the user named
     # this cluster explicitly — then honor their choice and never swap away.
     if configured.state != "RUNNING" and not explicit:
-        running = sorted(
-            (c for c in clusters if c.state == "RUNNING" and c.cluster_id != cluster_id),
-            key=lambda c: c.name.casefold(),
-        )
-        if running:
-            alt = running[0]
+        alt = pick_running_alternative(clusters, cluster_id)
+        if alt is not None:
             if configured.state == "TERMINATED":
                 _start_cluster_background(cluster_id, host, profile)
             return ResolvedCluster(

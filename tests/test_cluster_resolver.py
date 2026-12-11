@@ -12,6 +12,8 @@ from pydatalake.dbx._cluster import (
     _cache,
     _fetch_clusters,
     _start_cluster_background,
+    cluster_preference_key,
+    pick_running_alternative,
     resolve_cluster,
     resolve_cluster_id_by_name,
 )
@@ -39,6 +41,26 @@ class TestClusterDataTypes:
         assert result.was_redirected is False
         assert result.original_name == "My Cluster"
         assert result.original_state == "RUNNING"
+
+
+class TestClusterPreference:
+    def test_running_first_then_name(self):
+        clusters = [
+            ClusterInfo("1", "beta", "RUNNING"),
+            ClusterInfo("2", "Alpha", "TERMINATED"),
+            ClusterInfo("3", "alpha", "RUNNING"),
+        ]
+        ordered = sorted(clusters, key=cluster_preference_key)
+        assert [c.cluster_id for c in ordered] == ["3", "1", "2"]
+
+    def test_pick_running_alternative_skips_excluded_and_stopped(self):
+        clusters = [
+            ClusterInfo("1", "alpha", "RUNNING"),
+            ClusterInfo("2", "beta", "TERMINATED"),
+            ClusterInfo("3", "gamma", "RUNNING"),
+        ]
+        assert pick_running_alternative(clusters, "1").cluster_id == "3"
+        assert pick_running_alternative(clusters[:2], "1") is None
 
 
 class TestFetchClusters:
