@@ -18,30 +18,27 @@ _SKILLS_SOURCE_ROOT = _AGENTS_SOURCE_ROOT / "skills"
 _LIB_SKILL_DIR = _SKILLS_SOURCE_ROOT / "pydatalake-lib"
 _CLI_SKILL_DIR = _SKILLS_SOURCE_ROOT / "pydatalake-cli"
 
-# A target is (label, skills_subdir, skills) where ``skills`` is the list of
-# (installed-dir-name, source-dir) pairs that target should receive. Both targets
-# get the library skill (Python API) and the CLI skill (terminal commands).
-SkillDef = tuple[str, Path]
-_SKILL_DEFS: list[tuple[str, Path, list[SkillDef]]] = [
-    (
-        "Claude Code",
-        Path(".claude") / "skills",
-        [("pydatalake-lib", _LIB_SKILL_DIR), ("pydatalake-cli", _CLI_SKILL_DIR)],
-    ),
-    (
-        "Cursor",
-        Path(".cursor") / "skills",
-        [("pydatalake-lib", _LIB_SKILL_DIR), ("pydatalake-cli", _CLI_SKILL_DIR)],
-    ),
-]
-
-# Cursor-only rule routing data tasks to the pydatalake-cli skill. Written into
-# `.cursor/rules/` (sibling of `.cursor/skills/`); see install/uninstall helpers.
-_CURSOR_LABEL = "Cursor"
 _CLAUDE_LABEL = "Claude Code"
-_CURSOR_RULE_SRC = _AGENTS_SOURCE_ROOT / "rules" / "pydatalake.mdc"
+_CURSOR_LABEL = "Cursor"
+_SKILL_DIRS = {
+    _CLAUDE_LABEL: Path(".claude") / "skills",
+    _CURSOR_LABEL: Path(".cursor") / "skills",
+}
+
+# Skills installed for each tool, as ``{tool: {skill name: source directory}}``.
+# A site module may replace a source or add skills.
+skills: dict[str, dict[str, Path]] = {
+    _CLAUDE_LABEL: {"pydatalake-lib": _LIB_SKILL_DIR, "pydatalake-cli": _CLI_SKILL_DIR},
+    _CURSOR_LABEL: {"pydatalake-lib": _LIB_SKILL_DIR, "pydatalake-cli": _CLI_SKILL_DIR},
+}
+
+# Cursor-only rule routing data tasks to the pydatalake-cli skill, installed into
+# ``.cursor/rules/``. A site module may point it at its own file.
+cursor_rule = _AGENTS_SOURCE_ROOT / "rules" / "pydatalake.mdc"
 _CURSOR_RULE_NAME = "pydatalake.mdc"
 _CURSOR_RULE_VERSION_NAME = ".pydatalake.mdc.version"
+
+SkillDef = tuple[str, Path]  # (installed directory name, source directory)
 
 # Old skill dir names to scrub on sync — ``pydatalake`` was the pre-split bundled skill.
 _LEGACY_SKILL_NAMES = ["pydatalake-api", "pydatalake"]
@@ -64,7 +61,10 @@ def _release_version(ver: str) -> str:
 def _skill_targets(scope: ScopeStr = "global") -> list[tuple[str, Path, list[SkillDef]]]:
     """Return (label, skills_dir, skills) for each agent skill directory."""
     base = Path.home() if scope == "global" else Path.cwd()
-    return [(label, base / rel, skills) for label, rel, skills in _SKILL_DEFS]
+    return [
+        (label, base / rel, list(skills.get(label, {}).items()))
+        for label, rel in _SKILL_DIRS.items()
+    ]
 
 
 def _filter_targets(
@@ -121,7 +121,7 @@ def _install_cursor_rule(skills_dir: Path, version: str) -> Path | None:
     or source missing). Version-gated via a sibling stamp so it only rewrites on a
     version change, mirroring the skill sync.
     """
-    if not _CURSOR_RULE_SRC.is_file():
+    if not cursor_rule.is_file():
         return None
     rules_dir = _cursor_rules_dir(skills_dir)
     stamp = rules_dir / _CURSOR_RULE_VERSION_NAME
@@ -129,7 +129,7 @@ def _install_cursor_rule(skills_dir: Path, version: str) -> Path | None:
     if dest.is_file() and stamp.is_file() and stamp.read_text().strip() == version:
         return None
     rules_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(_CURSOR_RULE_SRC, dest)
+    shutil.copyfile(cursor_rule, dest)
     stamp.write_text(version)
     return dest
 
@@ -157,13 +157,13 @@ def sync_skills(scope: ScopeStr = "global") -> None:
     except Exception:
         return
 
-    for label, skills_dir, skills in _skill_targets(scope):
+    for label, skills_dir, tool_skills in _skill_targets(scope):
         try:
             if not skills_dir.is_dir():
                 _logger.debug("Skipping %s skill sync — %s not found", label, skills_dir)
                 continue
             _cleanup_legacy(skills_dir)
-            for name, source in skills:
+            for name, source in tool_skills:
                 if not source.is_dir():
                     continue
                 dest = skills_dir / name

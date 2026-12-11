@@ -130,6 +130,10 @@ Two skills ship in the wheel under `pydatalake/.agents/skills/`, synced per tool
   and removed by `_uninstall_cursor_rule`. It follows the same scope as the skills — `~/.cursor/rules/`
   globally or `./.cursor/rules/` per project.
 
+A site module can change what is synced: `_skill_sync.skills` maps each tool to its skills
+(`{tool: {skill name: source directory}}`) and `_skill_sync.cursor_rule` is the rule file. Set
+them from `pydatalake_site.cli`, since only the CLI syncs skills.
+
 **Whenever you change the public API** — new parameters, new functions, changed behavior, new
 backends, renamed exports — **update `pydatalake-lib/SKILL.md` to match.** Whenever you change the
 **CLI** (new commands/flags, changed auth flow), **update `pydatalake-cli/SKILL.md`.** This includes:
