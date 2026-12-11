@@ -5,6 +5,8 @@ import logging
 import typer
 from rich.console import Console
 
+from pydatalake import _site
+
 app = typer.Typer(name="pydatalake", no_args_is_help=True, rich_markup_mode="rich")
 console = Console(stderr=True)
 
@@ -80,3 +82,7 @@ def main():
     else:
         if not is_help and not is_status_cmd:
             print_status_panel(console)
+
+
+# Must stay last: the site module may add or replace commands.
+_site.load("cli")
