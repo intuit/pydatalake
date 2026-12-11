@@ -2,10 +2,14 @@
 
 import subprocess
 import sys
+from unittest.mock import MagicMock
 
 import pytest
 
 from pydatalake import _site
+from pydatalake.core._fetcher import DataFetcher
+from pydatalake.core._modifier import DataModifier
+from pydatalake.exceptions import MutationNotAllowedError
 
 
 @pytest.fixture
@@ -75,3 +79,54 @@ def test_package_and_cli_import_run_the_site_module(site_pkg, tmp_path):
     package_import, _, cli_import = stdout.partition("---")
     assert "SITE-INIT" in package_import and "SITE-CLI" not in package_import
     assert "SITE-CLI" in cli_import
+
+
+@pytest.fixture
+def check(monkeypatch):
+    """A mock registered as the only query validator."""
+    check = MagicMock()
+    monkeypatch.setattr(_site, "query_validators", [check])
+    return check
+
+
+def _bare(cls):
+    """Build *cls* without running ``__init__``, with what ``_prepare_query`` reads."""
+    obj = object.__new__(cls)
+    obj._backend = MagicMock(target_dialect="trino")
+    obj._is_databricks = False
+    obj.sql_dialect = None
+    return obj
+
+
+@pytest.mark.parametrize(
+    ("cls", "query"),
+    [(DataFetcher, "SELECT 1"), (DataModifier, "DROP TABLE t")],
+)
+def test_query_validator_receives_query_dialect_and_fetcher(check, cls, query):
+    fetcher = _bare(cls)
+    fetcher._prepare_query(query, None)
+    check.assert_called_once_with(query, "trino", fetcher)
+
+
+def test_query_validator_gets_the_dialect_the_query_is_written_in(check):
+    fetcher = _bare(DataFetcher)
+    fetcher.sql_dialect = "spark"
+    fetcher._prepare_query("SELECT 1", None)
+    check.assert_called_once_with("SELECT 1", "spark", fetcher)
+
+
+def test_query_validator_can_refuse_a_query(check):
+    check.side_effect = PermissionError("classified")
+    with pytest.raises(PermissionError, match="classified"):
+        _bare(DataFetcher)._prepare_query("SELECT 1", None)
+
+
+def test_query_validators_run_after_the_builtin_checks(check):
+    with pytest.raises(MutationNotAllowedError):
+        _bare(DataFetcher)._prepare_query("DROP TABLE t", None)
+    check.assert_not_called()
+
+
+def test_query_validators_are_skipped_when_validation_is_off(check):
+    _bare(DataFetcher)._prepare_query("SELECT 1", None, validate=False)
+    check.assert_not_called()

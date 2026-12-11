@@ -4,9 +4,30 @@ If a module named ``pydatalake_site`` is installed, it is imported with the
 package, and ``pydatalake_site.cli`` is imported with the CLI.
 """
 
+from __future__ import annotations
+
 import importlib
 
+TYPE_CHECKING = False  # avoids importing typing on every ``import pydatalake``
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from pydatalake.backends.base import SqlDialect
+    from pydatalake.core._fetcher import DataFetcher
+
 SITE_MODULE = "pydatalake_site"
+
+# Extra checks run on every query before execution, after the built-in ones.
+# Each is called as ``check(query, dialect, fetcher)`` and raises to refuse the
+# query. ``dialect`` is the one the query is written in; ``fetcher`` is ``None``
+# for SQL that does not go through a DataFetcher.
+query_validators: list[Callable[[str, SqlDialect, DataFetcher | None], None]] = []
+
+
+def validate_query(query: str, dialect: SqlDialect, fetcher: DataFetcher | None = None) -> None:
+    """Run the registered query validators."""
+    for check in query_validators:
+        check(query, dialect, fetcher)
 
 
 def load(submodule: str | None = None) -> bool:
