@@ -15,7 +15,7 @@ All commands are available via the `pydatalake` entry point after installation.
 | `pydatalake to-dbx` | Convert local script (`# %%` cells) to Databricks notebook format | `pydatalake to-dbx script.py -o notebook.py` |
 | `pydatalake to-local` | Convert Databricks notebook to local script format | `pydatalake to-local notebook.py -o script.py` |
 | `pydatalake teams` | List your own team presets from `~/.pydatalake-teams.toml` | `pydatalake teams` |
-| `pydatalake status` | Report cached connection state per backend | `pydatalake status --format json` |
+| `pydatalake status` | Report connection state per backend (cached, or checked now with `--live`) | `pydatalake status --format json` |
 | `pydatalake install-skills` | Install AI agent skills for Claude Code and Cursor | `pydatalake install-skills --claude --scope project` |
 | `pydatalake toggle-on` | Alias for `install-skills` | `pydatalake toggle-on --claude` |
 | `pydatalake uninstall-skills` | Remove AI agent skills from Claude Code and Cursor | `pydatalake uninstall-skills --scope project` |

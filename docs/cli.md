@@ -143,9 +143,12 @@ Report the cached connection state for each backend (does not run a live query �
 ```shell
 pydatalake status                # formatted panel
 pydatalake status --format json  # machine-readable output for scripts / agents
+pydatalake status --live         # check each connection's credentials now
 ```
 
-The JSON payload exposes an overall `status` (`ok` / `partial` / `failed` / `not_configured`) plus a per-connection `state` (`connected` / `failed` / `not_configured`). Connected backends also carry `authed_ago` — how long ago you last authenticated (recorded on `login` / `auth`, not on passive checks). Databricks additionally carries `expires_in` (its access-token refresh countdown); AWS does not, because its STS credential expiry is not knowable locally:
+`--live` asks each configured backend whether the saved credentials still work, without going through a warehouse or cluster (BigQuery runs a `SELECT 1`). A `connected` or `failed` result is saved as the new status. A backend that cannot be reached (timeout, network error) is shown as `unreachable` and its saved status is left alone. With `--live`, the JSON payload adds `"live": true`, and each configured connection carries `elapsed_s` and, when not connected, a `detail` reason. The command exits 1 when any configured connection is `failed` or `unreachable`.
+
+The JSON payload exposes an overall `status` (`ok` / `partial` / `failed` / `not_configured`) plus a per-connection `state` (`connected` / `failed` / `not_configured`, and `unreachable` with `--live`). Connected backends also carry `authed_ago` — how long ago you last authenticated (recorded on `login` / `auth`, not on passive checks). Databricks additionally carries `expires_in` (its access-token refresh countdown); AWS does not, because its STS credential expiry is not knowable locally:
 
 ```json
 {
