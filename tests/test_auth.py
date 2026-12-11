@@ -1,12 +1,13 @@
 """Tests for auth module."""
 
+import sys
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError, NoCredentialsError
+from botocore.exceptions import ClientError, EndpointConnectionError, NoCredentialsError
 
 import pydatalake.auth as auth_mod
-from pydatalake.auth import is_authenticated, validate_credentials
+from pydatalake.auth import aws_credential_state, is_authenticated, validate_credentials
 from pydatalake.exceptions import AuthenticationError
 
 
@@ -99,6 +100,35 @@ class TestIsAuthenticated:
 
         # A real config/credential failure must NOT be presumed valid.
         assert is_authenticated() is False
+
+
+class TestAwsCredentialState:
+    """``aws_credential_state`` keeps "unreachable" distinct from "valid"."""
+
+    @patch("boto3.Session")
+    def test_valid(self, mock_session):
+        mock_session.return_value.client.return_value.get_caller_identity.return_value = {}
+        assert aws_credential_state("p") == "valid"
+
+    @patch("boto3.Session")
+    def test_invalid(self, mock_session):
+        mock_session.return_value.client.return_value.get_caller_identity.side_effect = ClientError(
+            error_response={"Error": {"Code": "ExpiredToken"}},
+            operation_name="GetCallerIdentity",
+        )
+        assert aws_credential_state() == "invalid"
+
+    @patch("boto3.Session")
+    def test_unreachable(self, mock_session):
+        mock_session.return_value.client.return_value.get_caller_identity.side_effect = (
+            EndpointConnectionError(endpoint_url="https://sts.amazonaws.com")
+        )
+        assert aws_credential_state() == "unreachable"
+
+    def test_unavailable_without_boto3(self):
+        with patch.dict(sys.modules, {"boto3": None}):
+            assert aws_credential_state() == "unavailable"
+            assert is_authenticated() is False
 
 
 class TestIsExpiredAwsCredentialsError:

@@ -14,6 +14,7 @@ that refreshes credentials in place.
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 from pydatalake._constants import DEFAULT_AWS_PROFILE
 from pydatalake.exceptions import AuthenticationError
@@ -95,35 +96,30 @@ def is_expired_aws_credentials_error(exc: BaseException) -> bool:
     return False
 
 
-def is_authenticated(aws_profile: str = "default") -> bool:
-    """
-    Check whether AWS credentials are usable, without triggering a login.
+AwsCredentialState = Literal["valid", "invalid", "unreachable", "unavailable"]
 
-    A liveness probe (``sts:GetCallerIdentity``) bounded by
-    :data:`_STS_TIMEOUT_SECONDS` so a cold/slow call fails fast. Credentials are
-    presumed **valid** unless the probe fails with a *genuine* credential error
-    (see :func:`is_expired_aws_credentials_error`): a transient/network error —
-    timeout, unreachable endpoint, throttling — returns ``True`` rather than
-    ``False``, so a brief blip never forces a needless re-auth or flips the
-    stored status to ``failed``.
+
+def aws_credential_state(aws_profile: str = "default") -> AwsCredentialState:
+    """Probe AWS credentials with a time-bounded STS call, without triggering a login.
 
     Parameters
     ----------
     aws_profile : str, default="default"
-        AWS profile name to check for valid credentials.
+        AWS profile whose credentials are probed.
 
     Returns
     -------
-    bool
-        ``True`` if the credentials are valid (or presumed valid after a
-        transient error); ``False`` only if boto3 is unavailable or the probe
-        reports the credentials themselves are expired/invalid/absent.
+    AwsCredentialState
+        ``"valid"`` if STS accepted the credentials, ``"invalid"`` if they are
+        expired, invalid or absent, ``"unreachable"`` if the probe failed for
+        any other reason (timeout, network, throttling), or ``"unavailable"``
+        if boto3 is not installed.
     """
     try:
         import boto3
         from botocore.config import Config
     except ImportError:
-        return False
+        return "unavailable"
     try:
         session = boto3.Session(profile_name=aws_profile)
         sts_client = session.client(
@@ -135,16 +131,22 @@ def is_authenticated(aws_profile: str = "default") -> bool:
             ),
         )
         sts_client.get_caller_identity()
-        return True
+        return "valid"
     except Exception as exc:
         if is_expired_aws_credentials_error(exc):
-            return False
-        # Transient/network error — the credentials are presumed still valid.
+            return "invalid"
         # Log only the exception type; the full object can carry SDK payloads.
-        _logger.debug(
-            "Transient AWS auth probe error (credentials presumed valid): %s", type(exc).__name__
-        )
-        return True
+        _logger.debug("Transient AWS auth probe error: %s", type(exc).__name__)
+        return "unreachable"
+
+
+def is_authenticated(aws_profile: str = "default") -> bool:
+    """Return whether the credentials for *aws_profile* are usable.
+
+    ``True`` for ``"valid"`` or ``"unreachable"`` (see :func:`aws_credential_state`),
+    so a network blip never forces a re-auth.
+    """
+    return aws_credential_state(aws_profile) in ("valid", "unreachable")
 
 
 def validate_credentials(
