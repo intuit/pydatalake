@@ -40,6 +40,7 @@ nav:
       - Artifact Management: user-guide/artifact-management.md
       - Notebook Conversion: user-guide/notebook-conversion.md
       - Notebook Magics: user-guide/notebook-magics.md
+      - Site Customization: user-guide/site-customization.md
   - I/O:
       - Google Sheets: io/gsheet.md
   - CLI Reference: cli.md

@@ -40,6 +40,7 @@ DataFetcher (pydatalake/core/_fetcher.py)     DataWriter (pydatalake/core/_write
 | `pydatalake/core/_dataframe.py` | `show()`, `to_pandas()`, `count()` — cross-environment display, pandas conversion, and row counting |
 | `pydatalake/core/_artifact.py` | S3 upload/download helpers (local only) |
 | `pydatalake/core/_cache.py` | Disk-based query cache (parquet files keyed by query hash) |
+| `pydatalake/_site.py` | Loads the optional `pydatalake_site` module and holds `query_validators`. The supported extension points are listed in `docs/user-guide/site-customization.md`; update it when one changes |
 | `pydatalake/_constants.py` | Centralized default constants (database, workgroup, region, AWS account, etc.) |
 | `pydatalake/compat.py` | `Broadcast`, `portable_udf`, `portable_apply` — cross-environment helpers for UDFs and broadcast variables |
 | `pydatalake/cli/` | CLI package (`pydatalake` command) — submodules: `_login.py`, `_query.py`, `_columns.py`, `_teams.py`, etc. |
