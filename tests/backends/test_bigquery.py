@@ -194,3 +194,26 @@ def test_execute_non_auth_error_has_no_self_cause(monkeypatch):
         backend.execute("SELECT * FROM ds.t")
     assert exc_info.value is original
     assert exc_info.value.__cause__ is not exc_info.value
+
+
+def test_authenticate_without_timeout_keeps_client_defaults(monkeypatch):
+    _bq_module, client = _install_bq_mock(monkeypatch, pa.table({"n": [1]}))
+
+    from pydatalake.backends.bigquery import BigQueryBackend
+
+    BigQueryBackend(project="my-gcp-project").authenticate()
+    client.query.assert_called_once_with("SELECT 1")
+    client.query.return_value.result.assert_called_once_with()
+
+
+def test_authenticate_with_timeout_bounds_requests_and_retries(monkeypatch):
+    bq_module, client = _install_bq_mock(monkeypatch, pa.table({"n": [1]}))
+
+    from pydatalake.backends.bigquery import BigQueryBackend
+
+    BigQueryBackend(project="my-gcp-project").authenticate(timeout=5)
+    bounds = client.query.call_args.kwargs
+    assert bounds["timeout"] == 5
+    bq_module.retry.DEFAULT_RETRY.with_deadline.assert_called_once_with(5)
+    bq_module.retry.DEFAULT_JOB_RETRY.with_deadline.assert_called_once_with(5)
+    client.query.return_value.result.assert_called_once_with(**bounds)

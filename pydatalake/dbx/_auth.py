@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from pydatalake._internal.connection_status import (
     DATABRICKS,
@@ -45,6 +46,18 @@ _DBX_SOFT_AUTH_ERROR_PATTERNS = (
 # instead of the generic ``_USER_MESSAGE``. Matched before the hard patterns
 # (which also match the surrounding ``default auth:`` text).
 _DBX_AMBIGUOUS_PROFILE_MARKER = "use --profile to specify which profile"
+
+# Error-text fragments meaning the network failed, not the credentials.
+_NETWORK_ERROR_MARKERS = (
+    "no such host",
+    "dial tcp",
+    "connection refused",
+    "connection reset",
+    "network is unreachable",
+    "i/o timeout",
+    "timed out",
+    "context deadline exceeded",
+)
 
 _USER_MESSAGE = (
     "Databricks credentials have expired or are not configured.\n"
@@ -157,6 +170,30 @@ def _ambiguous_profile_message() -> str:
     )
 
 
+def hard_auth_error_kind(exc: Exception) -> Literal["ambiguous", "expired"] | None:
+    """Classify an auth error a silent refresh cannot fix, else ``None``.
+
+    ``"ambiguous"``: two ``~/.databrickscfg`` profiles share the host.
+    ``"expired"``: the refresh token is missing or unusable.
+    """
+    msg = str(exc).lower()
+    if _DBX_AMBIGUOUS_PROFILE_MARKER in msg:
+        return "ambiguous"
+    if any(pattern in msg for pattern in _DBX_HARD_AUTH_ERROR_PATTERNS):
+        return "expired"
+    return None
+
+
+def is_network_error(exc: Exception) -> bool:
+    """Return ``True`` if *exc* reports a network failure.
+
+    The SDK wraps these in ``default auth: ...`` too, so check this before
+    treating one as expired credentials.
+    """
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _NETWORK_ERROR_MARKERS)
+
+
 def raise_if_auth_error(exc: Exception) -> None:
     """If *exc* looks like a Databricks authentication/credential error, raise AuthenticationError.
 
@@ -175,14 +212,11 @@ def raise_if_auth_error(exc: Exception) -> None:
     AuthenticationError
         If the exception message matches a known Databricks auth error pattern.
     """
+    kind = hard_auth_error_kind(exc)
+    if kind is not None:
+        save_status(DATABRICKS, ConnectionStatus.failed)
+        message = _ambiguous_profile_message() if kind == "ambiguous" else _USER_MESSAGE
+        raise AuthenticationError(message) from exc
     msg = str(exc).lower()
-    # Checked before the hard patterns: the ambiguity error also carries the
-    # ``default auth:`` text, but re-authenticating won't resolve it.
-    if _DBX_AMBIGUOUS_PROFILE_MARKER in msg:
-        save_status(DATABRICKS, ConnectionStatus.failed)
-        raise AuthenticationError(_ambiguous_profile_message()) from exc
-    if any(pattern in msg for pattern in _DBX_HARD_AUTH_ERROR_PATTERNS):
-        save_status(DATABRICKS, ConnectionStatus.failed)
-        raise AuthenticationError(_USER_MESSAGE) from exc
     if any(pattern in msg for pattern in _DBX_SOFT_AUTH_ERROR_PATTERNS):
         raise AuthenticationError(_USER_MESSAGE) from exc
