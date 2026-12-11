@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from pydatalake.dbx._cluster import pick_running_alternative, to_interactive_clusters
 from pydatalake.exceptions import ClusterNotRunningError
 
 
@@ -220,9 +221,8 @@ def run_with_fallback(
     """Execute Python code, falling back to a running cluster on failure.
 
     Attempts ``cluster_id`` first. If it raises ``ClusterNotRunningError``,
-    lists all clusters in the workspace, selects the first one in ``RUNNING``
-    state, and retries there. Raises ``ClusterNotRunningError`` if no running
-    cluster is found.
+    retries on the first running interactive cluster by name. Raises
+    ``ClusterNotRunningError`` if there is none.
 
     Parameters
     ----------
@@ -264,19 +264,7 @@ def run_with_fallback(
     except ClusterNotRunningError:
         pass
 
-    # SDK guaranteed available: _build_workspace_client() raises ImportError if not installed
-    from databricks.sdk.service.compute import State  # noqa: PLC0415
-
-    fallback = next(
-        (
-            c
-            for c in w.clusters.list()
-            if c.cluster_id != cluster_id
-            and c.state is not None
-            and c.state.value == State.RUNNING.value
-        ),
-        None,
-    )
+    fallback = pick_running_alternative(to_interactive_clusters(w.clusters.list()), cluster_id)
 
     if fallback is None:
         raise ClusterNotRunningError(
@@ -284,7 +272,7 @@ def run_with_fallback(
         )
 
     if on_fallback is not None:
-        on_fallback(cluster_id, fallback.cluster_id, fallback.cluster_name or fallback.cluster_id)
+        on_fallback(cluster_id, fallback.cluster_id, fallback.name)
 
     return _run_on_cluster(
         w, code, fallback.cluster_id, timeout=timeout, on_cluster_resolved=on_cluster_resolved

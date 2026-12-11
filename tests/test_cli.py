@@ -171,11 +171,13 @@ def test_select_cluster_saves_choice():
     fake_cluster.cluster_name = "my-cluster"
     fake_cluster.cluster_id = "0203-003041-abc123"
     fake_cluster.state.value = "RUNNING"
+    fake_cluster.cluster_source.value = "UI"
 
     other_cluster = MagicMock()
     other_cluster.cluster_name = "other-cluster"
     other_cluster.cluster_id = "0203-003041-xyz789"
     other_cluster.state.value = "TERMINATED"
+    other_cluster.cluster_source.value = "UI"
 
     mock_sdk = MagicMock()
     mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [
@@ -206,6 +208,7 @@ def test_select_cluster_auto_selects_single():
     fake_cluster.cluster_name = "only-cluster"
     fake_cluster.cluster_id = "0101-single-abc"
     fake_cluster.state.value = "RUNNING"
+    fake_cluster.cluster_source.value = "UI"
 
     mock_sdk = MagicMock()
     mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [fake_cluster]
@@ -284,11 +287,13 @@ def test_select_cluster_team_auto_selects_running():
     running.cluster_name = "running-cluster"
     running.cluster_id = "run-123"
     running.state.value = "RUNNING"
+    running.cluster_source.value = "UI"
 
     terminated = MagicMock()
     terminated.cluster_name = "stopped-cluster"
     terminated.cluster_id = "term-456"
     terminated.state.value = "TERMINATED"
+    terminated.cluster_source.value = "UI"
 
     mock_sdk = MagicMock()
     mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [
@@ -308,6 +313,36 @@ def test_select_cluster_team_auto_selects_running():
 
 
 # ---------------------------------------------------------------------------
+# _select_cluster: job clusters are not offered
+# ---------------------------------------------------------------------------
+
+
+def test_select_cluster_skips_job_clusters():
+    job = MagicMock()
+    job.cluster_name = "job-run"
+    job.cluster_id = "job-id"
+    job.state.value = "RUNNING"
+    job.cluster_source.value = "JOB"
+
+    interactive = MagicMock()
+    interactive.cluster_name = "interactive"
+    interactive.cluster_id = "ui-id"
+    interactive.state.value = "TERMINATED"
+    interactive.cluster_source.value = "UI"
+
+    mock_sdk = MagicMock()
+    mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [job, interactive]
+
+    with (
+        patch("pydatalake.cli.auth.login.update_config") as mock_update,
+        patch.dict("sys.modules", {"databricks": MagicMock(), "databricks.sdk": mock_sdk}),
+    ):
+        _select_cluster("https://myorg.databricks.com", "DEFAULT", auto=True)
+
+    mock_update.assert_called_once_with({"databricks": {"cluster_id": "ui-id"}})
+
+
+# ---------------------------------------------------------------------------
 # _select_cluster: falls back to first when none running (team mode)
 # ---------------------------------------------------------------------------
 
@@ -317,11 +352,13 @@ def test_select_cluster_team_falls_back_to_first():
     c1.cluster_name = "alpha"
     c1.cluster_id = "alpha-id"
     c1.state.value = "TERMINATED"
+    c1.cluster_source.value = "UI"
 
     c2 = MagicMock()
     c2.cluster_name = "beta"
     c2.cluster_id = "beta-id"
     c2.state.value = "TERMINATED"
+    c2.cluster_source.value = "UI"
 
     mock_sdk = MagicMock()
     mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [c1, c2]
@@ -1931,11 +1968,13 @@ def test_select_cluster_auto_picks_without_prompt():
     running.cluster_name = "running"
     running.cluster_id = "run-1"
     running.state.value = "RUNNING"
+    running.cluster_source.value = "UI"
 
     terminated = MagicMock()
     terminated.cluster_name = "stopped"
     terminated.cluster_id = "term-2"
     terminated.state.value = "TERMINATED"
+    terminated.cluster_source.value = "UI"
 
     mock_sdk = MagicMock()
     mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = [

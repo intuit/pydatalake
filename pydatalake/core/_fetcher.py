@@ -103,7 +103,7 @@ class DataFetcher:
         The Athena workgroup (Athena only). Built-in default: ``"primary"``.
     aws_profile : str, optional
         The AWS profile for authentication (Athena only). Built-in default:
-        ``"default"``.
+        ``"default"``, which uses the standard AWS credential chain.
     region : str, optional
         The AWS region (Athena only). Built-in default: ``"us-west-2"``.
     auto_auth : bool, default=True

@@ -14,6 +14,7 @@ that refreshes credentials in place.
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 from pydatalake._constants import DEFAULT_AWS_PROFILE
 from pydatalake.exceptions import AuthenticationError
@@ -95,37 +96,43 @@ def is_expired_aws_credentials_error(exc: BaseException) -> bool:
     return False
 
 
-def is_authenticated(aws_profile: str = "default") -> bool:
-    """
-    Check whether AWS credentials are usable, without triggering a login.
+AwsCredentialState = Literal["valid", "invalid", "unreachable", "unavailable"]
 
-    A liveness probe (``sts:GetCallerIdentity``) bounded by
-    :data:`_STS_TIMEOUT_SECONDS` so a cold/slow call fails fast. Credentials are
-    presumed **valid** unless the probe fails with a *genuine* credential error
-    (see :func:`is_expired_aws_credentials_error`): a transient/network error —
-    timeout, unreachable endpoint, throttling — returns ``True`` rather than
-    ``False``, so a brief blip never forces a needless re-auth or flips the
-    stored status to ``failed``.
+
+def session_profile(aws_profile: str) -> str | None:
+    """Return the ``profile_name`` to give ``boto3.Session`` for *aws_profile*.
+
+    The default profile maps to ``None`` so boto3 uses its standard credential
+    chain (environment variables, ``AWS_PROFILE``, ``~/.aws``, instance role)
+    instead of requiring a ``default`` profile to exist.
+    """
+    return None if aws_profile == DEFAULT_AWS_PROFILE else aws_profile
+
+
+def aws_credential_state(aws_profile: str = DEFAULT_AWS_PROFILE) -> AwsCredentialState:
+    """Probe AWS credentials with a time-bounded STS call, without triggering a login.
 
     Parameters
     ----------
     aws_profile : str, default="default"
-        AWS profile name to check for valid credentials.
+        AWS profile whose credentials are probed. ``"default"`` uses the standard
+        boto3 credential chain.
 
     Returns
     -------
-    bool
-        ``True`` if the credentials are valid (or presumed valid after a
-        transient error); ``False`` only if boto3 is unavailable or the probe
-        reports the credentials themselves are expired/invalid/absent.
+    AwsCredentialState
+        ``"valid"`` if STS accepted the credentials, ``"invalid"`` if they are
+        expired, invalid or absent, ``"unreachable"`` if the probe failed for
+        any other reason (timeout, network, throttling), or ``"unavailable"``
+        if boto3 is not installed.
     """
     try:
         import boto3
         from botocore.config import Config
     except ImportError:
-        return False
+        return "unavailable"
     try:
-        session = boto3.Session(profile_name=aws_profile)
+        session = boto3.Session(profile_name=session_profile(aws_profile))
         sts_client = session.client(
             "sts",
             config=Config(
@@ -135,16 +142,22 @@ def is_authenticated(aws_profile: str = "default") -> bool:
             ),
         )
         sts_client.get_caller_identity()
-        return True
+        return "valid"
     except Exception as exc:
         if is_expired_aws_credentials_error(exc):
-            return False
-        # Transient/network error — the credentials are presumed still valid.
+            return "invalid"
         # Log only the exception type; the full object can carry SDK payloads.
-        _logger.debug(
-            "Transient AWS auth probe error (credentials presumed valid): %s", type(exc).__name__
-        )
-        return True
+        _logger.debug("Transient AWS auth probe error: %s", type(exc).__name__)
+        return "unreachable"
+
+
+def is_authenticated(aws_profile: str = DEFAULT_AWS_PROFILE) -> bool:
+    """Return whether the credentials for *aws_profile* are usable.
+
+    ``True`` for ``"valid"`` or ``"unreachable"`` (see :func:`aws_credential_state`),
+    so a network blip never forces a re-auth.
+    """
+    return aws_credential_state(aws_profile) in ("valid", "unreachable")
 
 
 def validate_credentials(
@@ -197,8 +210,10 @@ def validate_credentials(
     # a bad error message must never mask the underlying auth failure.
     parts = [str(p) for p in (aws_account_id, aws_role) if p]
     expected = f" (expected account/role: {'/'.join(parts)})" if parts else ""
+    profile = session_profile(aws_profile)
+    target = f" for profile {profile!r}" if profile else ""
+    login = f"aws sso login --profile {profile}" if profile else "aws sso login"
     raise AuthenticationError(
-        f"No valid AWS credentials for profile {aws_profile!r}{expected}. "
-        f"Run `aws sso login --profile {aws_profile}`, or set AWS_ACCESS_KEY_ID / "
-        "AWS_SECRET_ACCESS_KEY, then try again."
+        f"No valid AWS credentials{target}{expected}. "
+        f"Run `{login}`, or set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, then try again."
     )

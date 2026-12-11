@@ -48,6 +48,7 @@ from pydatalake.cli._internal.helpers import (
     maybe_print_exception,
     require_databricks_cli,
 )
+from pydatalake.dbx._cluster import cluster_preference_key, to_interactive_clusters
 from pydatalake.dbx._config import get_section as get_config_section
 from pydatalake.dbx._config import load_config, replace_sections, save_config, set_team
 from pydatalake.dbx._config import update as update_config
@@ -350,7 +351,7 @@ def _check_databricks_cli() -> str | None:
     return shutil.which("databricks")
 
 
-def _check_aws_credentials(aws_profile: str = "default") -> bool:
+def _check_aws_credentials(aws_profile: str = DEFAULT_AWS_PROFILE) -> bool:
     """Return ``True`` if usable AWS credentials exist for *aws_profile*."""
     return bool(is_authenticated(aws_profile))
 
@@ -398,7 +399,9 @@ def _select_cluster(
     try:
         with console.status("[bold]Fetching clusters…[/]"):
             w = WorkspaceClient(host=host, profile=profile)
-            clusters = sorted(w.clusters.list(), key=lambda c: c.cluster_name or "")
+            clusters = sorted(
+                to_interactive_clusters(w.clusters.list()), key=cluster_preference_key
+            )
     except Exception as e:
         maybe_print_exception()
         console.print(f"Could not list clusters: {e}")
@@ -418,17 +421,14 @@ def _select_cluster(
     table.add_column("State")
 
     for i, c in enumerate(clusters, 1):
-        state = c.state.value if c.state else "UNKNOWN"
-        table.add_row(str(i), c.cluster_name, c.cluster_id, _style_state(state))
+        table.add_row(str(i), c.name, c.cluster_id, _style_state(c.state))
 
     console.print(table)
 
     if auto or team or len(clusters) == 1:
-        cluster = _pick_running_or_first(clusters)
+        cluster = clusters[0]
         update_config({"databricks": {"cluster_id": cluster.cluster_id}})
-        console.print(
-            f"[green]✓[/] Auto-selected cluster: {cluster.cluster_name} ({cluster.cluster_id})"
-        )
+        console.print(f"[green]✓[/] Auto-selected cluster: {cluster.name} ({cluster.cluster_id})")
         return
 
     raw = _prompt("Select cluster", default="1") or "1"
@@ -439,7 +439,7 @@ def _select_cluster(
         return
 
     update_config({"databricks": {"cluster_id": cluster.cluster_id}})
-    console.print(f"[green]✓[/] Cluster saved: {cluster.cluster_name} ({cluster.cluster_id})")
+    console.print(f"[green]✓[/] Cluster saved: {cluster.name} ({cluster.cluster_id})")
 
 
 def _select_warehouse(

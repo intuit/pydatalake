@@ -12,7 +12,7 @@ from pydatalake._constants import (
     DEFAULT_AWS_ROLE,
 )
 from pydatalake._lazy import install_extras_hint, lazy_import
-from pydatalake.auth import validate_credentials
+from pydatalake.auth import session_profile, validate_credentials
 from pydatalake.dbx._config import get_athena_config
 
 boto3 = lazy_import("boto3")
@@ -29,9 +29,7 @@ def _get_s3_client(aws_profile: str = DEFAULT_AWS_PROFILE) -> Any:
             "boto3 is required for artifact upload/download but is not installed.\n"
             f"{install_extras_hint('athena', 'duckdb', 'local')}"
         ) from exc
-    # The default profile need not exist: credentials may come from the environment.
-    profile = None if aws_profile == DEFAULT_AWS_PROFILE else aws_profile
-    return boto3.Session(profile_name=profile).client("s3")
+    return boto3.Session(profile_name=session_profile(aws_profile)).client("s3")
 
 
 def _check_credentials(force_auth: bool = False) -> str:

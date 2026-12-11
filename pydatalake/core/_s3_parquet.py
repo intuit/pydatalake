@@ -9,6 +9,7 @@ import narwhals as nw
 
 from pydatalake._constants import DEFAULT_AWS_PROFILE, DEFAULT_REGION
 from pydatalake._lazy import lazy_import
+from pydatalake.auth import session_profile
 from pydatalake.backends._duckdb_conn import open_duckdb_s3_connection
 from pydatalake.sql.query import apply_limit
 
@@ -134,4 +135,4 @@ def read_parquet_s3(
 
 def _open_session(aws_profile: str, region: str) -> Any:
     """Build a boto3 session for *aws_profile* / *region*."""
-    return boto3.Session(profile_name=aws_profile, region_name=region)
+    return boto3.Session(profile_name=session_profile(aws_profile), region_name=region)
