@@ -26,9 +26,10 @@ _STS_TIMEOUT_SECONDS = 5
 
 # Optional hook for environments with a bespoke credential helper (corporate
 # SSO, a broker CLI, ...). When set, :func:`validate_credentials` calls it after
-# finding credentials absent or expired, then re-probes once. It takes the AWS
-# profile name and returns ``None``.
-credential_refresher: Callable[[str], None] | None = None
+# finding credentials absent or expired, then re-probes once. It is called with
+# the keyword arguments ``aws_profile``, ``aws_account_id`` and ``aws_role``; the
+# last two may be ``None``.
+credential_refresher: Callable[..., None] | None = None
 
 # AWS error codes that mean the credentials themselves are genuinely bad -- a real
 # re-auth is required. Anything else an STS probe can raise (connection/read
@@ -162,10 +163,11 @@ def validate_credentials(
     Parameters
     ----------
     aws_account_id : str, optional
-        Account the caller expects to be using. Advisory only -- it is included
-        in the error message to make a misconfigured profile obvious.
+        Account the caller expects to be using. It is passed to
+        :data:`credential_refresher` and included in the error message; it is
+        not otherwise checked.
     aws_role : str, optional
-        Role the caller expects to have assumed. Advisory only, as above.
+        Role the caller expects to have assumed. Used as above.
     aws_profile : str, default="default"
         AWS profile whose credentials are checked.
     force_auth : bool, default=False
@@ -178,11 +180,15 @@ def validate_credentials(
         If no valid credentials are available for *aws_profile*.
     """
     if force_auth and credential_refresher is not None:
-        credential_refresher(aws_profile)
+        credential_refresher(
+            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role
+        )
     elif is_authenticated(aws_profile):
         return
     elif credential_refresher is not None:
-        credential_refresher(aws_profile)
+        credential_refresher(
+            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role
+        )
 
     if is_authenticated(aws_profile):
         return
