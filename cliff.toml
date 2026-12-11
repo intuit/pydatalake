@@ -1,0 +1,64 @@
+# git-cliff configuration: generates CHANGELOG.md entries from PR titles.
+# https://git-cliff.org/docs/configuration
+
+[changelog]
+# `--prepend` rewrites the top of CHANGELOG.md from `header` and inserts the new
+# release below the marker. Edit the intro here, and do not remove the marker.
+header_marker = "<!-- git-cliff: end of header -->"
+header = """
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Entries after 0.1.0 are generated from pull request titles by
+[git-cliff](https://git-cliff.org).
+
+<!-- git-cliff: end of header -->
+
+"""
+body = """
+{% if version -%}
+## {{ version | trim_start_matches(pat="v") }} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+## Unreleased
+{% endif -%}
+{% for entry in commits | commit_groups(groups=commit_parsers_groups) %}
+### {{ entry.group | striptags | trim }}
+
+{% for commit in entry.commits -%}
+- {% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | upper_first }}
+{% endfor -%}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+# Keep breaking changes even when their type is otherwise skipped.
+protect_breaking_commits = true
+filter_commits = true
+sort_commits = "oldest"
+commit_preprocessors = [
+    # Merged as a plain `feat:`, but it changed the `credential_refresher` call signature.
+    # Remove once 0.2.0 is tagged.
+    { pattern = '^feat: use proper args for creds', replace = "feat!: call `credential_refresher` with the keyword arguments `aws_profile`, `aws_account_id` and `aws_role`; existing refreshers must be updated" },
+    # Link the PR number that squash merges append to the title.
+    { pattern = '\(#(\d+)\)', replace = "([#${1}](https://github.com/intuit/pydatalake/pull/${1}))" },
+]
+# Group order follows the `<!-- n -->` prefix, which is stripped when rendering.
+commit_parsers = [
+    { message = '^feat(\(.+\))?!?:', group = "<!-- 0 -->Added" },
+    { message = '^(refactor|perf)(\(.+\))?!?:', group = "<!-- 1 -->Changed" },
+    { message = '^fix(\(.+\))?!?:', group = "<!-- 2 -->Fixed" },
+    { message = '^docs(\(.+\))?!?:', group = "<!-- 3 -->Documentation" },
+    # A breaking change of any other type (ci!:, chore!:, ...).
+    { message = '^[a-z]+(\(.+\))?!:', group = "<!-- 1 -->Changed" },
+    { message = ".*", skip = true },
+]
+
+[bump]
+# While on 0.x, a breaking change bumps the minor version, not the major.
+breaking_always_bump_major = false

@@ -63,12 +63,34 @@ The team that owns this repo is expected to practice the following:
    git push origin feature/short-description
    ```
 
-7. Open a Pull Request on GitHub. Use a conventional-commit style title, e.g. `feat: add DuckDB partition pruning`.
+7. Open a Pull Request on GitHub. Use a [conventional-commit](https://www.conventionalcommits.org) title, e.g. `feat: add DuckDB partition pruning`.
+
+   PRs are squash-merged, and the title becomes the changelog entry, so write it for users of the library:
+
+   | Prefix | Changelog section |
+   |---|---|
+   | `feat:` | Added |
+   | `fix:` | Fixed |
+   | `refactor:`, `perf:` | Changed |
+   | `docs:` | Documentation |
+   | `ci:`, `test:`, `chore:`, `build:`, `style:` | not listed |
+
+   Mark a breaking change with `!`, e.g. `feat!: rename DataFetcher.fetch`. Do not add a `CHANGELOG.md` entry; it is generated at release time.
 
 ## After Contribution is Merged
 
 Once the PR is approved and merged, your change ships in the next release. Releases are
 tagged and published to PyPI by a maintainer; you do not need to do anything further.
+
+#### Cutting a release (maintainers)
+
+1. Run the **Prepare release** workflow from the Actions tab. It picks the next version from the
+   merged PR titles, updates `version` in `pyproject.toml`, adds the new section to
+   `CHANGELOG.md` with git-cliff, and opens a PR. Pass a version to override the one it picks.
+2. Review the PR, fix the wording of any entry there, and merge it.
+3. Straight away, publish a GitHub Release with the tag `vX.Y.Z` on that merge commit, using the
+   notes from the PR description. The **Release** workflow then builds and uploads to PyPI.
+   Anything merged between steps 2 and 3 would ship without a changelog entry.
 
 ## Contact Information
 

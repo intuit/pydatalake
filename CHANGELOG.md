@@ -4,13 +4,10 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+Entries after 0.1.0 are generated from pull request titles by
+[git-cliff](https://git-cliff.org).
 
-### Changed
-
-- `pydatalake.auth.credential_refresher` is now called with the keyword arguments
-  `aws_profile`, `aws_account_id` and `aws_role`. It previously received only the
-  profile, as a positional argument, so an existing refresher must be updated.
+<!-- git-cliff: end of header -->
 
 ## 0.1.0
 
