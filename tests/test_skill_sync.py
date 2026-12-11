@@ -4,10 +4,10 @@ import logging
 from pathlib import Path
 from unittest.mock import patch
 
+from pydatalake import _skill_sync
 from pydatalake._skill_sync import (
     _CLI_SKILL_DIR,
     _CURSOR_RULE_NAME,
-    _CURSOR_RULE_SRC,
     _LEGACY_COMMAND_NAME,
     _LEGACY_SKILL_NAMES,
     _LIB_SKILL_DIR,
@@ -31,8 +31,8 @@ def seed_legacy(skills_dir):
 def _make_targets(tmp_path):
     """Create temp dirs mimicking skills directories and return targets list.
 
-    Mirrors the real ``_SKILL_DEFS`` layout: Claude Code gets ``pydatalake-lib``
-    only; Cursor gets both ``pydatalake-lib`` and ``pydatalake-cli``.
+    Claude Code gets ``pydatalake-lib`` only; Cursor gets both ``pydatalake-lib`` and
+    ``pydatalake-cli``.
     """
     claude_skills = tmp_path / ".claude" / "skills"
     cursor_skills = tmp_path / ".cursor" / "skills"
@@ -440,7 +440,7 @@ def test_sync_writes_cursor_rule_only_for_cursor(tmp_path):
 
     cursor_rule = cursor_skills.parent / "rules" / _CURSOR_RULE_NAME
     assert cursor_rule.is_file()
-    assert cursor_rule.read_text() == _CURSOR_RULE_SRC.read_text()
+    assert cursor_rule.read_text() == _skill_sync.cursor_rule.read_text()
 
     # Claude must NOT receive any rules file.
     assert not (claude_skills.parent / "rules").exists()
@@ -476,4 +476,55 @@ def test_sync_cursor_rule_version_gated(tmp_path):
         patch("pydatalake._skill_sync.pkg_version", return_value="1.1.0"),
     ):
         sync_skills()
-    assert cursor_rule.read_text() == _CURSOR_RULE_SRC.read_text()
+    assert cursor_rule.read_text() == _skill_sync.cursor_rule.read_text()
+
+
+# ---------------------------------------------------------------------------
+# sync_skills: a site module can replace or add skills and the Cursor rule
+# ---------------------------------------------------------------------------
+
+
+def _site_skill(tmp_path, name):
+    source = tmp_path / "site" / name
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text(f"site {name}")
+    return source
+
+
+def test_sync_uses_replaced_and_added_skills(tmp_path, monkeypatch):
+    cursor_skills = tmp_path / ".cursor" / "skills"
+    cursor_skills.mkdir(parents=True)
+    monkeypatch.setitem(
+        _skill_sync.skills,
+        "Cursor",
+        {
+            "pydatalake-lib": _LIB_SKILL_DIR,
+            "pydatalake-cli": _site_skill(tmp_path, "pydatalake-cli"),
+            "acme-extra": _site_skill(tmp_path, "acme-extra"),
+        },
+    )
+
+    with (
+        patch.object(Path, "home", return_value=tmp_path),
+        patch("pydatalake._skill_sync.pkg_version", return_value="1.0.0"),
+    ):
+        sync_skills("global")
+
+    assert (cursor_skills / "pydatalake-cli" / "SKILL.md").read_text() == "site pydatalake-cli"
+    assert (cursor_skills / "acme-extra" / "SKILL.md").read_text() == "site acme-extra"
+    assert (cursor_skills / "pydatalake-lib" / "SKILL.md").is_file()
+
+
+def test_sync_uses_replaced_cursor_rule(tmp_path, monkeypatch):
+    rule = tmp_path / "site.mdc"
+    rule.write_text("site rule")
+    monkeypatch.setattr(_skill_sync, "cursor_rule", rule)
+    targets = _make_targets(tmp_path)
+
+    with (
+        patch("pydatalake._skill_sync._skill_targets", return_value=targets),
+        patch("pydatalake._skill_sync.pkg_version", return_value="1.0.0"),
+    ):
+        sync_skills()
+
+    assert (targets[1][1].parent / "rules" / _CURSOR_RULE_NAME).read_text() == "site rule"
