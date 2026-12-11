@@ -126,10 +126,28 @@ class BigQueryBackend(Backend):
     async def execute_async(self, query: str, **kwargs) -> nw.DataFrame:
         return await asyncio.to_thread(self.execute, query, **kwargs)
 
-    def authenticate(self) -> None:
-        """Verify ADC are usable by issuing a trivial query."""
+    def authenticate(self, timeout: float | None = None) -> None:
+        """Verify ADC are usable by issuing a trivial query.
+
+        Parameters
+        ----------
+        timeout : float or None, optional
+            Per-request timeout and retry deadline in seconds. ``None`` keeps the
+            client defaults.
+        """
+        # Omit the kwargs: an explicit ``timeout=None`` waits forever instead of
+        # using the client defaults.
+        bounds = {}
+        if timeout is not None:
+            retry = importlib.import_module("google.cloud.bigquery").retry
+            bounds = {
+                "timeout": timeout,
+                "retry": retry.DEFAULT_RETRY.with_deadline(timeout),
+                "job_retry": retry.DEFAULT_JOB_RETRY.with_deadline(timeout),
+            }
         try:
-            self._get_client().query("SELECT 1").result()
+            job = self._get_client().query("SELECT 1", **bounds)
+            job.result(**bounds)
             _logger.info("BigQuery authentication successful (project=%s)", self._project)
         except Exception as exc:
             raise AuthenticationError(

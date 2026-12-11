@@ -222,3 +222,39 @@ class TestRefreshDatabricksSilently:
         with patch.dict("sys.modules", {"databricks.sdk": None}):
             _reset_lazy(_auth_mod.dbx_sdk)
             assert refresh_databricks_silently("https://myorg.databricks.com") is False
+
+
+class TestPureClassifiers:
+    """``hard_auth_error_kind`` / ``is_network_error`` never persist or raise."""
+
+    @pytest.mark.parametrize(
+        ("message", "kind"),
+        [
+            ("default auth: cannot configure default credentials", "expired"),
+            ("default auth: ... use --profile to specify which profile", "ambiguous"),
+            ("Invalid access token", None),
+            ("some unrelated failure", None),
+        ],
+    )
+    def test_hard_auth_error_kind(self, message: str, kind: str | None) -> None:
+        with patch.object(_auth_mod, "save_status") as save:
+            assert _auth_mod.hard_auth_error_kind(Exception(message)) == kind
+        save.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("message", "expected"),
+        [
+            ("default auth: dial tcp: lookup host: no such host", True),
+            ("Read timed out", True),
+            ("default auth: read tcp: connection reset by peer", True),
+            ("default auth: refresh token is invalid", False),
+        ],
+    )
+    def test_is_network_error(self, message: str, expected: bool) -> None:
+        assert _auth_mod.is_network_error(Exception(message)) is expected
+
+    def test_wrapped_network_error_matches_both(self) -> None:
+        """Callers must check ``is_network_error`` first."""
+        exc = Exception("default auth: dial tcp: lookup host: no such host")
+        assert _auth_mod.is_network_error(exc)
+        assert _auth_mod.hard_auth_error_kind(exc) == "expired"
