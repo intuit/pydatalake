@@ -79,7 +79,7 @@ class TestAthenaBackend:
     def test_no_injection_constructs_session(self, mock_session_cls, mock_is_auth):
         """Regression anchor: without injection, boto3.Session is built from profile/region."""
         backend = AthenaBackend()
-        mock_session_cls.assert_called_once_with(region_name="us-east-1", profile_name="default")
+        mock_session_cls.assert_called_once_with(region_name="us-east-1", profile_name=None)
         assert backend.session is mock_session_cls.return_value
 
     def test_target_dialect(self):

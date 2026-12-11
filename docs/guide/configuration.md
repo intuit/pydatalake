@@ -62,6 +62,10 @@ aws_account_id = "000000000000"
 aws_role = "my_analyst_role"
 ```
 
+`aws_profile = "default"` uses the standard AWS credential chain (environment
+variables, `AWS_PROFILE`, `~/.aws`, instance role), so no `default` profile needs to
+exist. Any other name selects that profile.
+
 ## Resolution hierarchy
 
 Configuration values are resolved in this order (first match wins):

@@ -25,7 +25,7 @@ from pydatalake._internal.connection_status import (
     save_status,
 )
 from pydatalake._lazy import install_extras_hint, lazy_import
-from pydatalake.auth import is_authenticated, validate_credentials
+from pydatalake.auth import is_authenticated, session_profile, validate_credentials
 from pydatalake.backends.base import Backend
 from pydatalake.exceptions import AuthenticationError
 
@@ -172,7 +172,9 @@ class AthenaBackend(Backend):
             self.session = session
         else:
             _require(boto3, "boto3")
-            self.session = boto3.Session(region_name=self.region, profile_name=self.aws_profile)
+            self.session = boto3.Session(
+                region_name=self.region, profile_name=session_profile(self.aws_profile)
+            )
         self._cse_kms: bool | None = None
 
     def _call_validate_credentials(self) -> None:
@@ -194,10 +196,7 @@ class AthenaBackend(Backend):
             return
         if not is_authenticated(self.aws_profile):
             if self.auto_auth:
-                _logger.info(
-                    "Authentication required for AWS profile '%s'. Attempting to authenticate...",
-                    self.aws_profile,
-                )
+                _logger.info("AWS authentication required. Attempting to authenticate...")
                 try:
                     self._call_validate_credentials()
                 except AuthenticationError:
@@ -205,8 +204,10 @@ class AthenaBackend(Backend):
                     raise
             else:
                 save_status(ATHENA, ConnectionStatus.failed)
+                profile = session_profile(self.aws_profile)
+                target = f" for AWS profile '{profile}'" if profile else " with AWS"
                 raise AuthenticationError(
-                    f"Not authenticated for AWS profile '{self.aws_profile}'. "
+                    f"Not authenticated{target}. "
                     "Please run validate_credentials() or set auto_auth=True"
                 )
         save_status(ATHENA, ConnectionStatus.connected)

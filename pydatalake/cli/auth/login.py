@@ -351,7 +351,7 @@ def _check_databricks_cli() -> str | None:
     return shutil.which("databricks")
 
 
-def _check_aws_credentials(aws_profile: str = "default") -> bool:
+def _check_aws_credentials(aws_profile: str = DEFAULT_AWS_PROFILE) -> bool:
     """Return ``True`` if usable AWS credentials exist for *aws_profile*."""
     return bool(is_authenticated(aws_profile))
 

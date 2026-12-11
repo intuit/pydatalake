@@ -99,13 +99,24 @@ def is_expired_aws_credentials_error(exc: BaseException) -> bool:
 AwsCredentialState = Literal["valid", "invalid", "unreachable", "unavailable"]
 
 
-def aws_credential_state(aws_profile: str = "default") -> AwsCredentialState:
+def session_profile(aws_profile: str) -> str | None:
+    """Return the ``profile_name`` to give ``boto3.Session`` for *aws_profile*.
+
+    The default profile maps to ``None`` so boto3 uses its standard credential
+    chain (environment variables, ``AWS_PROFILE``, ``~/.aws``, instance role)
+    instead of requiring a ``default`` profile to exist.
+    """
+    return None if aws_profile == DEFAULT_AWS_PROFILE else aws_profile
+
+
+def aws_credential_state(aws_profile: str = DEFAULT_AWS_PROFILE) -> AwsCredentialState:
     """Probe AWS credentials with a time-bounded STS call, without triggering a login.
 
     Parameters
     ----------
     aws_profile : str, default="default"
-        AWS profile whose credentials are probed.
+        AWS profile whose credentials are probed. ``"default"`` uses the standard
+        boto3 credential chain.
 
     Returns
     -------
@@ -121,7 +132,7 @@ def aws_credential_state(aws_profile: str = "default") -> AwsCredentialState:
     except ImportError:
         return "unavailable"
     try:
-        session = boto3.Session(profile_name=aws_profile)
+        session = boto3.Session(profile_name=session_profile(aws_profile))
         sts_client = session.client(
             "sts",
             config=Config(
@@ -140,7 +151,7 @@ def aws_credential_state(aws_profile: str = "default") -> AwsCredentialState:
         return "unreachable"
 
 
-def is_authenticated(aws_profile: str = "default") -> bool:
+def is_authenticated(aws_profile: str = DEFAULT_AWS_PROFILE) -> bool:
     """Return whether the credentials for *aws_profile* are usable.
 
     ``True`` for ``"valid"`` or ``"unreachable"`` (see :func:`aws_credential_state`),
@@ -199,8 +210,10 @@ def validate_credentials(
     # a bad error message must never mask the underlying auth failure.
     parts = [str(p) for p in (aws_account_id, aws_role) if p]
     expected = f" (expected account/role: {'/'.join(parts)})" if parts else ""
+    profile = session_profile(aws_profile)
+    target = f" for profile {profile!r}" if profile else ""
+    login = f"aws sso login --profile {profile}" if profile else "aws sso login"
     raise AuthenticationError(
-        f"No valid AWS credentials for profile {aws_profile!r}{expected}. "
-        f"Run `aws sso login --profile {aws_profile}`, or set AWS_ACCESS_KEY_ID / "
-        "AWS_SECRET_ACCESS_KEY, then try again."
+        f"No valid AWS credentials{target}{expected}. "
+        f"Run `{login}`, or set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, then try again."
     )

@@ -31,6 +31,7 @@ from pydatalake._constants import (
     DEFAULT_REGION,
 )
 from pydatalake._lazy import install_extras_hint, lazy_import
+from pydatalake.auth import session_profile
 from pydatalake.backends._duckdb_conn import open_duckdb_s3_connection
 from pydatalake.backends.base import Backend
 from pydatalake.exceptions import AuthenticationError
@@ -120,7 +121,7 @@ class DuckDBBackend(Backend):
         self._memory_limit = memory_limit
         self._threads = threads
 
-        self._session = boto3.Session(profile_name=aws_profile, region_name=region)
+        self._session = boto3.Session(profile_name=session_profile(aws_profile), region_name=region)
         self._conn: _duckdb_mod.DuckDBPyConnection | None = None
         self._delta_loaded: bool = False
         self._table_meta_cache: dict[str, _TableMeta] = {}
@@ -188,7 +189,9 @@ class DuckDBBackend(Backend):
             raise AuthenticationError(f"Failed to re-authenticate: {e}") from e
 
         # Refresh boto3 session and drop cached clients so they pick up fresh credentials
-        self._session = boto3.Session(profile_name=self._aws_profile, region_name=self._region)
+        self._session = boto3.Session(
+            profile_name=session_profile(self._aws_profile), region_name=self._region
+        )
         self._glue_client = None
         self._s3_client = None
         # Drop the DuckDB connection so it is rebuilt with fresh S3 credentials

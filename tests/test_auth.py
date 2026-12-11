@@ -4,10 +4,16 @@ import sys
 from unittest.mock import Mock, patch
 
 import pytest
+from botocore.client import BaseClient
 from botocore.exceptions import ClientError, EndpointConnectionError, NoCredentialsError
 
 import pydatalake.auth as auth_mod
-from pydatalake.auth import aws_credential_state, is_authenticated, validate_credentials
+from pydatalake.auth import (
+    aws_credential_state,
+    is_authenticated,
+    session_profile,
+    validate_credentials,
+)
 from pydatalake.exceptions import AuthenticationError
 
 
@@ -234,3 +240,28 @@ class TestValidateCredentials:
             with pytest.raises(AuthenticationError):
                 validate_credentials()
         refresher.assert_called_once()
+
+
+class TestDefaultProfile:
+    """The default profile means boto3's standard credential chain."""
+
+    @pytest.mark.parametrize(("aws_profile", "expected"), [("default", None), ("corp", "corp")])
+    def test_session_profile(self, aws_profile, expected):
+        assert session_profile(aws_profile) == expected
+
+    def test_environment_credentials_without_a_default_profile(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-key")
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+        with patch.object(BaseClient, "_make_api_call", return_value={}):
+            assert aws_credential_state() == "valid"
+
+    def test_error_names_no_profile_for_the_default(self):
+        with patch.object(auth_mod, "is_authenticated", return_value=False):
+            with pytest.raises(AuthenticationError) as excinfo:
+                validate_credentials()
+        assert "profile" not in str(excinfo.value)
+        assert "`aws sso login`" in str(excinfo.value)

@@ -14,7 +14,7 @@ fetcher = DataFetcher(
     sql_dialect="spark",  # Transpile from this dialect ("spark", "trino", or None)
     data_source="AwsDataCatalog",  # Athena data source (ignored in Databricks)
     workgroup="primary",  # Athena workgroup (ignored in Databricks)
-    aws_profile="default",  # AWS profile (ignored in Databricks)
+    aws_profile="default",  # AWS profile; "default" = standard AWS credential chain (ignored in Databricks)
     region="us-west-2",  # AWS region (ignored in Databricks)
     auto_auth=True,  # Auto-authenticate (Athena only)
     session=None,  # Inject a boto3.Session for headless Athena auth (see below); Athena only

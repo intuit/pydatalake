@@ -515,7 +515,7 @@ class TestSessionInjection:
         with patch("boto3.Session") as mock_session_cls:
             fetcher = DataFetcher(backend="athena")
         assert fetcher.session is None
-        mock_session_cls.assert_called_once_with(region_name="us-east-1", profile_name="default")
+        mock_session_cls.assert_called_once_with(region_name="us-east-1", profile_name=None)
 
 
 class TestDataFetcherSql:
