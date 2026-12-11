@@ -172,8 +172,10 @@ class TestValidateCredentials:
             patch.object(auth_mod, "is_authenticated", side_effect=[False, True]),
             patch.object(auth_mod, "credential_refresher", refresher),
         ):
-            validate_credentials(aws_profile="p")
-        refresher.assert_called_once_with("p")
+            validate_credentials("000000000000", "my_role", "p")
+        refresher.assert_called_once_with(
+            aws_profile="p", aws_account_id="000000000000", aws_role="my_role"
+        )
 
     def test_refresher_not_invoked_when_credentials_valid(self):
         refresher = Mock()
@@ -191,7 +193,7 @@ class TestValidateCredentials:
             patch.object(auth_mod, "credential_refresher", refresher),
         ):
             validate_credentials(aws_profile="p", force_auth=True)
-        refresher.assert_called_once_with("p")
+        refresher.assert_called_once_with(aws_profile="p", aws_account_id=None, aws_role=None)
 
     def test_raises_when_refresher_does_not_help(self):
         refresher = Mock()
