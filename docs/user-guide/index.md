@@ -7,3 +7,4 @@ Learn how to use pydatalake's features in depth.
 - [Async Queries](async-queries.md) — Run queries asynchronously and concurrently
 - [Artifact Management](artifact-management.md) — Upload and download files to/from S3
 - [Notebook Conversion](notebook-conversion.md) — Convert between local and Databricks notebook formats
+- [Site Customization](site-customization.md) — Adapt pydatalake to an organization without forking it
