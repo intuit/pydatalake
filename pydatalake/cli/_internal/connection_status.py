@@ -10,8 +10,11 @@ keep importing them from this module.
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Literal
 
 from rich.console import Console, Group
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -36,15 +39,21 @@ from pydatalake.cli._internal.token_expiry import (
 )
 from pydatalake.dbx._config import get_section
 
+if TYPE_CHECKING:
+    from pydatalake.cli._internal.live_status import ProbeResult
+
 __all__ = [
     "ALL_CONNECTIONS",
     "ATHENA",
     "BIGQUERY",
     "DATABRICKS",
+    "UNREACHABLE",
     "ConnectionStatus",
+    "DisplayState",
     "all_connected",
     "load_statuses",
     "mark_authenticated",
+    "overall_status",
     "print_info_footer",
     "print_status_panel",
     "save_status",
@@ -54,16 +63,22 @@ __all__ = [
     "_is_help_invocation",
 ]
 
-_STATUS_ICON: dict[ConnectionStatus, str] = {
+# Display-only: backend unreachable, credentials unknown. Never persisted.
+UNREACHABLE: Literal["unreachable"] = "unreachable"
+DisplayState = ConnectionStatus | Literal["unreachable"]
+
+_STATUS_ICON: dict[DisplayState, str] = {
     ConnectionStatus.connected: "[bold green]✔[/bold green]",
     ConnectionStatus.failed: "[bold red]✘[/bold red]",
     ConnectionStatus.not_configured: "[yellow]➖[/yellow]",
+    UNREACHABLE: "[yellow]⚠[/yellow]",
 }
 
-_STATUS_LABEL: dict[ConnectionStatus, str] = {
+_STATUS_LABEL: dict[DisplayState, str] = {
     ConnectionStatus.connected: "[green]connected[/green]",
     ConnectionStatus.failed: "[red]failed[/red]",
     ConnectionStatus.not_configured: "[yellow]not configured[/yellow]",
+    UNREACHABLE: "[yellow]unreachable[/yellow]",
 }
 
 
@@ -76,19 +91,16 @@ def all_connected() -> bool:
     return all(s != ConnectionStatus.failed for s in load_statuses().values())
 
 
-def _build_hint(statuses: dict[str, ConnectionStatus]) -> str | None:
+def _build_hint(statuses: Mapping[str, DisplayState]) -> str | None:
     """Return a context-sensitive hint based on the current connection statuses.
 
-    Failed connections take priority over not-configured ones: if any backend
-    has ``failed`` status, the hint always directs the user to re-authenticate
-    that backend — even when other backends (e.g. BigQuery) are merely
-    ``not_configured``. A ``not_configured``-only hint fires only when there
-    are no failures.
+    Priority: ``failed`` (re-authenticate) > ``unreachable`` (check network) >
+    ``not_configured`` (login).
 
     Parameters
     ----------
-    statuses : dict[str, ConnectionStatus]
-        Mapping of connection name to its current status.
+    statuses : Mapping[str, DisplayState]
+        Mapping of connection name to its current state.
 
     Returns
     -------
@@ -109,6 +121,9 @@ def _build_hint(statuses: dict[str, ConnectionStatus]) -> str | None:
         flag = f" --connection {cli_name}" if len(failed) == 1 else ""
         return f"Run [bold]pydatalake auth{flag}[/bold] to re-authenticate {names}"
 
+    if UNREACHABLE in broken.values():
+        return "Check your network connection, then retry [bold]pydatalake status --live[/bold]"
+
     names = " and ".join(_DISPLAY_NAMES[n] for n in not_configured)
     cli_name = _CLI_CONNECTION_NAMES[not_configured[0]]
     flag = f" --connection {cli_name}" if len(not_configured) == 1 else ""
@@ -128,38 +143,44 @@ def _expiry_for(name: str):
     return None
 
 
-def overall_status(statuses: dict[str, ConnectionStatus]) -> str:
+def overall_status(statuses: Mapping[str, DisplayState]) -> str:
     """Roll connection statuses into one summary word (mirrors ``ping``).
 
-    Returns ``"not_configured"`` when nothing is configured, ``"ok"`` when no
-    configured connection has failed, ``"failed"`` when every configured
-    connection failed, and ``"partial"`` otherwise.
+    Returns ``"not_configured"`` when nothing is configured, ``"ok"`` when every
+    configured connection is connected, ``"failed"`` when none is, and
+    ``"partial"`` otherwise. An ``unreachable`` connection counts as not ok.
     """
     configured = [s for s in statuses.values() if s != ConnectionStatus.not_configured]
     if not configured:
         return "not_configured"
-    failed = [s for s in configured if s == ConnectionStatus.failed]
-    if not failed:
+    not_ok = [s for s in configured if s != ConnectionStatus.connected]
+    if not not_ok:
         return "ok"
-    if len(failed) == len(configured):
+    if len(not_ok) == len(configured):
         return "failed"
     return "partial"
 
 
-def status_payload(statuses: dict[str, ConnectionStatus]) -> dict:
+def status_payload(
+    statuses: Mapping[str, DisplayState],
+    *,
+    live: Mapping[str, ProbeResult] | None = None,
+) -> dict:
     """Build the agent-readable payload for ``pydatalake status --format json``.
 
     The top-level ``status`` uses the ``ping`` rollup vocabulary
     (``ok``/``partial``/``failed``/``not_configured``); each connection's
     ``state`` keeps the native ``connected``/``failed``/``not_configured``
-    wording. Connected backends also carry ``authed_ago`` (time since last real
-    auth), and Databricks additionally carries ``expires_in`` (its access-token
-    refresh countdown).
+    wording (plus ``unreachable`` for live probes). Connected backends also carry
+    ``authed_ago`` (time since last real auth), and Databricks additionally
+    carries ``expires_in`` (its access-token refresh countdown).
+
+    With *live*, adds ``"live": true`` plus per-connection ``elapsed_s`` and ``detail``.
     """
     connections: dict[str, dict] = {}
     for name in ALL_CONNECTIONS:
         status = statuses[name]
-        entry: dict[str, str] = {"state": status.value}
+        entry: dict[str, str | float] = {"state": str(status)}
         if status == ConnectionStatus.connected:
             expires_in = format_expires_in(_expiry_for(name))
             if expires_in:
@@ -167,11 +188,24 @@ def status_payload(statuses: dict[str, ConnectionStatus]) -> dict:
             authed_ago = format_authed_ago(name)
             if authed_ago:
                 entry["authed_ago"] = authed_ago
+        if live is not None and status != ConnectionStatus.not_configured:
+            probe = live[name]
+            entry["elapsed_s"] = round(probe.elapsed_s, 3)
+            if probe.detail:
+                entry["detail"] = probe.detail
         connections[name] = entry
-    return {"status": overall_status(statuses), "connections": connections}
+    payload: dict = {"status": overall_status(statuses), "connections": connections}
+    if live is not None:
+        payload["live"] = True
+    return payload
 
 
-def print_status_panel(console: Console, *, force: bool = False) -> None:
+def print_status_panel(
+    console: Console,
+    *,
+    force: bool = False,
+    live: Mapping[str, ProbeResult] | None = None,
+) -> None:
     """Print a Rich panel showing the connectivity status of each backend.
 
     Parameters
@@ -181,8 +215,13 @@ def print_status_panel(console: Console, *, force: bool = False) -> None:
     force : bool, optional
         When ``True``, print the panel even if all backends are connected.
         When ``False`` (default), skip output if everything is healthy.
+    live : Mapping[str, ProbeResult] or None, optional
+        Live probe results to render in place of the saved statuses.
     """
-    statuses = load_statuses()
+    if live is not None:
+        statuses = {name: result.state for name, result in live.items()}
+    else:
+        statuses = load_statuses()
 
     any_failed = any(s == ConnectionStatus.failed for s in statuses.values())
     if not any_failed and not force:
@@ -199,6 +238,9 @@ def print_status_panel(console: Console, *, force: bool = False) -> None:
         label = _STATUS_LABEL[status]
         if authed_ago:
             label = f"{label} [dim](authed {authed_ago})[/dim]"
+        detail = live[name].detail if live is not None else None
+        if detail:
+            label = f"{label} [dim]({escape(detail)})[/dim]"
         table.add_row(
             _STATUS_ICON[status],
             _DISPLAY_NAMES[name],

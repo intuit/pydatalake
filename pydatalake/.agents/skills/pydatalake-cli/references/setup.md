@@ -18,6 +18,10 @@ pydatalake status --format json
 - `"status": "not_configured"` → nothing set up → go to **First-time login**.
 - any other status (`ok` / `partial` / `failed`) → connections exist → go to **Refresh auth**.
 
+This reads the last saved state. Add `--live` to check the credentials now. With `--live`, read
+each connection's `state` before acting on the top-level `status`: `unreachable` means a network
+problem, not expired credentials, so do not re-authenticate that connection.
+
 > The agent must **not** run `pydatalake config ...` to set up or edit connections — configuration
 > is owned entirely by `pydatalake login`. Never write `~/.pydatalake.toml` directly.
 
