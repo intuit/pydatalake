@@ -11,6 +11,7 @@ import narwhals as nw
 if TYPE_CHECKING:
     import boto3
 
+from pydatalake import _site
 from pydatalake._constants import (
     DEFAULT_ATHENA_CACHE_SECONDS,
     DEFAULT_ATHENA_RESULT_REUSE_MINUTES,
@@ -419,6 +420,8 @@ class DataFetcher:
         """
         if validate:
             self._validate_query(query)
+            dialect = self.sql_dialect or self._backend.target_dialect
+            _site.validate_query(query, dialect, self)
         if random_sample and limit is None:
             raise ValueError("random_sample=True requires a limit (got limit=None)")
         if limit is not None and not self._is_databricks:

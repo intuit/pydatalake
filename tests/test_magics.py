@@ -451,6 +451,31 @@ def test_remote_sql_mutation_raises_usageerror(ip, magics):
     session.run.assert_not_called()
 
 
+def test_remote_sql_sensitive_udf_raises_usageerror(ip, magics, monkeypatch):
+    monkeypatch.setenv("PYDATALAKE_SENSITIVE_UDFS", "decrypt_ssn")
+    monkeypatch.delenv("PYDATALAKE_ALLOW_PII", raising=False)
+    session = _connect(ip, magics)
+    with pytest.raises(UsageError, match="decrypt_ssn"):
+        ip.run_cell_magic("pdl_remote_sql", "", "SELECT decrypt_ssn(x) FROM t")
+    session.set.assert_not_called()
+    session.run.assert_not_called()
+
+
+def test_remote_sql_runs_site_query_validators(ip, magics, monkeypatch):
+    from pydatalake import _site
+
+    def refuse(query, dialect, fetcher):
+        assert (dialect, fetcher) == ("spark", None)
+        raise PermissionError(f"refused: {query}")
+
+    monkeypatch.setattr(_site, "query_validators", [refuse])
+    session = _connect(ip, magics)
+    with pytest.raises(PermissionError, match="refused: SELECT 1"):
+        ip.run_cell_magic("pdl_remote_sql", "", "SELECT 1")
+    session.set.assert_not_called()
+    session.run.assert_not_called()
+
+
 def test_remote_sql_output_pull_topandas(ip, magics):
     session = _connect(ip, magics)
     session.run.return_value = ""

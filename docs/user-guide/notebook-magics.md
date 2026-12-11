@@ -241,12 +241,8 @@ SELECT * FROM analytics.orders
 
 `%%pdl_remote_sql` accepts read-only queries only (`SELECT`, `SHOW`, `DESCRIBE`,
 …) — a mutating statement is rejected locally before anything runs. It is
-Spark-only by nature.
-
-!!! warning "PII guard does not cover `%%pdl_remote_sql`"
-    `%%pdl_sql` refuses queries returning cleartext sensitive data for AI agent
-    callers. `%%pdl_remote_sql` executes on a remote Databricks session and does
-    **not** yet perform that check.
+Spark-only by nature. Like `%%pdl_sql`, it also refuses queries that call a
+[sensitive UDF](backends.md#sensitive-data-and-ai-agents) unless the caller is trusted.
 
 !!! warning "`-o` pulls the whole result to the driver"
     `-o` runs `.toPandas()` on the full DataFrame and brings every row to your

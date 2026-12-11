@@ -60,7 +60,7 @@ from IPython.core.magic import (
 from IPython.core.magic_arguments import argument, magic_arguments, parse_argstring
 from IPython.display import HTML, Image, display
 
-from pydatalake import DataFetcher, show, to_pandas
+from pydatalake import DataFetcher, _site, show, to_pandas
 from pydatalake._internal.display_protocol import extract_display as _extract_display
 from pydatalake._internal.display_protocol import make_epilogue
 from pydatalake.backends.base import BackendStr, SqlDialect
@@ -68,12 +68,14 @@ from pydatalake.exceptions import (
     AuthenticationError,
     MutationNotAllowedError,
     RemoteExecutionError,
+    SensitiveDataAccessError,
 )
 from pydatalake.remote_session import (
     MarshallingError,
     RemoteSession,
     rebind_trailing_expr,
 )
+from pydatalake.sql._pii import assert_pii_allowed
 from pydatalake.sql._validate import validate_read_only
 
 _VALID_CONNECT_KEYS = ("cluster_id", "cluster_name", "profile", "host")
@@ -334,8 +336,10 @@ class PydatalakeMagics(Magics):
             raise UsageError("No SQL query provided.")
         try:
             validate_read_only(sql)
-        except MutationNotAllowedError as exc:
+            assert_pii_allowed(sql)
+        except (MutationNotAllowedError, SensitiveDataAccessError) as exc:
             raise UsageError(str(exc)) from None
+        _site.validate_query(sql, "spark")
 
         remote_var = args.var or _DEFAULT_REMOTE_SQL_VAR
         _validate_remote_var(remote_var)
