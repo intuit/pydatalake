@@ -178,7 +178,7 @@ real hostname or account ID as a default — `tests/test_constants.py` asserts a
 
 ## Important Constraints
 
-- **`version`** in pyproject.toml is bumped by a maintainer when cutting a release
+- **`version`** in pyproject.toml and `CHANGELOG.md` are updated by the `Prepare release` workflow (git-cliff, from PR titles). Do not edit either by hand; use a conventional-commit PR title, with `!` for a breaking change
 - `awswrangler` is an optional dependency (`[local]` extra), not a base dependency
 - `pyspark` is never a declared dependency — it's provided by the Databricks runtime. Do not add it to `pyproject.toml` (not even as a dev/test dependency — tests mock it via `MagicMock`).
 - Python version support: >=3.11, <4.0

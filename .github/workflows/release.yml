@@ -8,8 +8,9 @@ name: Release
 #   * Manual run (Actions tab, workflow_dispatch) -> build, verify, upload to TestPyPI
 #                                                  (a dry run; never touches real PyPI).
 #
-# Before tagging, bump `version` in pyproject.toml and add the CHANGELOG.md entry;
-# the build fails if the tag doesn't match the version.
+# Before tagging, run the "Prepare release" workflow and merge its PR: it bumps
+# `version` in pyproject.toml and adds the CHANGELOG.md section. The build fails if the
+# tag doesn't match the version.
 #
 # One-time setup (re-create from these values if ever lost):
 #   * GitHub, Settings -> Environments: `pypi` and `testpypi` (required reviewers on
