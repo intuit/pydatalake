@@ -87,3 +87,9 @@ def __getattr__(name: str) -> object:
         globals()[name] = val
         return val
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+# Must stay last: the site module may import from this package.
+from pydatalake import _site  # noqa: E402
+
+_site.load()
