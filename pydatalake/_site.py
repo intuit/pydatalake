@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from pydatalake.backends.base import SqlDialect
     from pydatalake.core._fetcher import DataFetcher
+    from pydatalake.dbx._cluster import ClusterInfo
 
 SITE_MODULE = "pydatalake_site"
 
@@ -29,6 +30,20 @@ fetcher_options: dict[str, object] = {}
 
 # Warning categories the CLI prints. It silences every other warning.
 surfaced_warnings: list[type[Warning]] = []
+
+# Called as ``hook(table)`` after the DuckDB backend has read a catalog table's
+# files straight from S3. ``table`` is ``"database.table"``.
+direct_read_hooks: list[Callable[[str], None]] = []
+
+# Builders for the code that runs a query on a Databricks cluster. Each is called
+# as ``build(sql, max_rows)`` and returns Python source that turns the cluster-side
+# variable ``_sql`` into a pandas DataFrame named ``_pdf`` of at most ``max_rows``
+# rows, or ``None`` to pass. The first non-``None`` result is used.
+cluster_query_builders: list[Callable[[str, int], str | None]] = []
+
+# Ranks Databricks clusters: lower is preferred, and a cluster is never swapped
+# for one with a higher rank. ``None`` ranks all clusters equally.
+cluster_rank: Callable[[ClusterInfo], int] | None = None
 
 
 def validate_query(query: str, dialect: SqlDialect, fetcher: DataFetcher | None = None) -> None:

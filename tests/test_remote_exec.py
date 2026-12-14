@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from pydatalake import _site
 from pydatalake.cli import main
 from pydatalake.dbx._remote_exec import (
     RemoteExecutionResult,
@@ -519,6 +520,7 @@ def test_run_with_fallback_retries_on_running_cluster():
     mock_ws.clusters.list.return_value = [fallback_cluster]
     mock_ws.clusters.get.side_effect = [
         mock_ws.clusters.get.return_value,  # first call: TERMINATED (already set up)
+        mock_ws.clusters.get.return_value,  # primary looked up again for ranking
         fallback_mock_cluster,  # second call: RUNNING fallback
     ]
 
@@ -546,8 +548,23 @@ def test_run_with_fallback_no_running_clusters_raises():
     mock_ws.clusters.list.return_value = []
 
     with patch.dict("sys.modules", modules):
-        with pytest.raises(ClusterNotRunningError, match="no other running clusters"):
+        with pytest.raises(ClusterNotRunningError, match="no other suitable running cluster"):
             run_with_fallback("print('hi')", "cluster-primary")
+
+
+def test_run_with_fallback_refuses_a_worse_ranked_cluster(monkeypatch):
+    """With a site rank, the primary is never swapped for a worse-ranked cluster."""
+    mock_ws, _, modules = _make_mock_sdk(cluster_state="TERMINATED")
+    mock_ws.clusters.get.return_value.data_security_mode = _mock_state("USER_ISOLATION")
+    legacy = _make_running_cluster_mock("legacy-1", "legacy")
+    legacy.data_security_mode = _mock_state("LEGACY_SINGLE_USER")
+    mock_ws.clusters.list.return_value = [legacy]
+    monkeypatch.setattr(
+        _site, "cluster_rank", lambda c: 0 if c.data_security_mode == "USER_ISOLATION" else 1
+    )
+
+    with patch.dict("sys.modules", modules), pytest.raises(ClusterNotRunningError):
+        run_with_fallback("print('hi')", "cluster-primary")
 
 
 def test_run_with_fallback_ignores_job_clusters():
@@ -572,6 +589,7 @@ def test_run_with_fallback_on_fallback_callback():
     mock_ws.clusters.list.return_value = [fallback_cluster]
     mock_ws.clusters.get.side_effect = [
         mock_ws.clusters.get.return_value,
+        mock_ws.clusters.get.return_value,  # primary looked up again for ranking
         fallback_mock_cluster,
     ]
 
@@ -609,6 +627,7 @@ def test_run_with_fallback_on_cluster_resolved_fires_for_fallback():
     mock_ws.clusters.list.return_value = [fallback_cluster]
     mock_ws.clusters.get.side_effect = [
         mock_ws.clusters.get.return_value,
+        mock_ws.clusters.get.return_value,  # primary looked up again for ranking
         fallback_mock_cluster,
     ]
 

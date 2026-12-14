@@ -87,15 +87,16 @@ before pydatalake gives up. Use it to run a corporate login helper.
 import pydatalake.auth
 
 
-def refresh(*, aws_profile, aws_account_id, aws_role, **_):
+def refresh(*, aws_profile, aws_account_id, aws_role, force, **_):
     ...  # obtain credentials for this profile
 
 
 pydatalake.auth.credential_refresher = refresh
 ```
 
-It is called with keyword arguments. `aws_account_id` and `aws_role` may be `None`. Accept
-`**_` so that arguments added later do not break it.
+It is called with keyword arguments. `aws_account_id` and `aws_role` may be `None`. `force`
+is `True` when a refresh is requested even though the credentials look valid. Accept `**_`
+so that arguments added later do not break it.
 
 ### Query checks
 
@@ -157,6 +158,59 @@ class RestrictedDataWarning(UserWarning): ...
 
 _site.surfaced_warnings.append(RestrictedDataWarning)
 ```
+
+### Direct S3 reads
+
+Functions in `pydatalake._site.direct_read_hooks` are called as `hook(table)` after the
+DuckDB backend has read a catalog table's files straight from S3. Use it to warn or log.
+
+```python
+class DirectReadWarning(UserWarning): ...
+
+
+def warn_direct_read(table):
+    warnings.warn(DirectReadWarning(f"{table} was read directly from S3"))
+
+
+_site.direct_read_hooks.append(warn_direct_read)
+_site.surfaced_warnings.append(DirectReadWarning)
+```
+
+### Cluster ranking
+
+`pydatalake._site.cluster_rank(cluster)` returns an int; lower is preferred. It orders the
+clusters offered at login, and a cluster that is not running is never replaced by a running
+one with a higher rank. `cluster` has `cluster_id`, `name`, `state` and `data_security_mode`.
+
+```python
+_site.cluster_rank = lambda cluster: 0 if cluster.data_security_mode == "USER_ISOLATION" else 1
+```
+
+### Cluster query code
+
+Functions in `pydatalake._site.cluster_query_builders` replace the code that runs a query on
+a cluster for the `sparkremote` backend. Each is called as `build(sql, max_rows)` and returns
+Python source, or `None` to leave the query to the next builder or the default.
+
+```python
+def bind_token(sql, max_rows):
+    if ":token" not in sql:
+        return None
+    # get_token is defined on the cluster.
+    return (
+        "_df = spark.sql(_sql, args={'token': get_token()})\n"
+        f"_pdf = _df.limit({max_rows}).toPandas()\n"
+    )
+
+
+_site.cluster_query_builders.append(bind_token)
+```
+
+The source runs at the top level of the cluster's Python session. It must:
+
+- read the query from the variable `_sql`; do not paste `sql` into the source
+- leave a pandas DataFrame of at most `max_rows` rows in `_pdf`
+- print nothing that starts with `ROWS:`
 
 ### CLI commands
 

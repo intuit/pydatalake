@@ -28,8 +28,8 @@ _STS_TIMEOUT_SECONDS = 5
 # Optional hook for environments with a bespoke credential helper (corporate
 # SSO, a broker CLI, ...). When set, :func:`validate_credentials` calls it after
 # finding credentials absent or expired, then re-probes once. It is called with
-# the keyword arguments ``aws_profile``, ``aws_account_id`` and ``aws_role``; the
-# last two may be ``None``.
+# the keyword arguments ``aws_profile``, ``aws_account_id``, ``aws_role`` and
+# ``force``; see the site customization guide.
 credential_refresher: Callable[..., None] | None = None
 
 # AWS error codes that mean the credentials themselves are genuinely bad -- a real
@@ -194,13 +194,13 @@ def validate_credentials(
     """
     if force_auth and credential_refresher is not None:
         credential_refresher(
-            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role
+            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role, force=True
         )
     elif is_authenticated(aws_profile):
         return
     elif credential_refresher is not None:
         credential_refresher(
-            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role
+            aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role, force=False
         )
 
     if is_authenticated(aws_profile):

@@ -12,6 +12,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 import pydatalake.core._fetcher as _fetcher_mod
+from pydatalake import _site
 from pydatalake.backends.base import Backend
 from pydatalake.core._fetcher import DataFetcher
 from pydatalake.exceptions import DirectS3AccessDeniedError
@@ -135,7 +136,7 @@ class TestDuckDBBackendContract:
         mock_conn.execute.return_value.to_arrow_table.return_value = arrow_table
         backend._conn = mock_conn
 
-        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", False)):
+        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", [])):
             result = backend.execute("SELECT * FROM schema.table")
 
         assert isinstance(result, nw.DataFrame)
@@ -150,7 +151,7 @@ class TestDuckDBBackendContract:
         mock_conn.execute.return_value.to_arrow_table.return_value = arrow_table
         backend._conn = mock_conn
 
-        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", False)):
+        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", [])):
             result = await backend.execute_async("SELECT * FROM schema.table")
 
         assert isinstance(result, nw.DataFrame)
@@ -1172,7 +1173,7 @@ class TestExecuteDelta:
         with patch.object(
             backend,
             "_rewrite_lake_tables",
-            return_value=("SELECT * FROM DELTA_SCAN('s3://x')", True),
+            return_value=("SELECT * FROM DELTA_SCAN('s3://x')", ["db.t"]),
         ):
             backend.execute("SELECT * FROM db.delta_tbl")
 
@@ -1186,7 +1187,7 @@ class TestExecuteDelta:
         with patch.object(
             backend,
             "_rewrite_lake_tables",
-            return_value=("SELECT * FROM DELTA_SCAN('s3://y')", True),
+            return_value=("SELECT * FROM DELTA_SCAN('s3://y')", ["db.t"]),
         ):
             backend.execute("SELECT * FROM db.delta_tbl2")
 
@@ -1400,3 +1401,30 @@ class TestDirectS3AccessDenied:
 
         fallback.execute.assert_called_once()
         assert fetcher.last_backend_name == "athena"
+
+
+class TestSiteHooks:
+    def test_direct_read_hooks_run_once_per_table_after_the_read(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(_site, "direct_read_hooks", [seen.append])
+        backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
+        backend._conn = MagicMock()
+        backend._delta_loaded = True
+        backend._conn.execute.return_value.to_arrow_table.return_value = pa.table({"a": [1]})
+
+        backend.execute("SELECT * FROM db.tbl AS a JOIN db.tbl AS b ON a.a = b.a")
+
+        assert seen == ["db.tbl"]
+
+    def test_direct_read_hooks_do_not_run_when_the_read_fails(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(_site, "direct_read_hooks", [seen.append])
+        backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
+        backend._conn = MagicMock()
+        backend._delta_loaded = True
+        backend._conn.execute.side_effect = RuntimeError("boom")
+
+        with pytest.raises(RuntimeError, match="boom"):
+            backend.execute("SELECT * FROM db.tbl")
+
+        assert seen == []

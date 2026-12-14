@@ -9,6 +9,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from pydatalake import _site
+
 _logger = logging.getLogger(__name__)
 
 _CACHE_TTL_SECONDS: float = 600.0  # 10 minutes
@@ -22,32 +24,57 @@ class ClusterInfo:
     cluster_id: str
     name: str
     state: str
+    # The access mode, e.g. ``"USER_ISOLATION"`` or ``"LEGACY_SINGLE_USER"``.
+    data_security_mode: str | None = None
+
+
+def to_cluster_info(sdk_cluster: Any) -> ClusterInfo:
+    """Snapshot an SDK cluster as ``ClusterInfo``."""
+    # Absent on some clusters and in test doubles.
+    mode = getattr(getattr(sdk_cluster, "data_security_mode", None), "value", None)
+    return ClusterInfo(
+        cluster_id=sdk_cluster.cluster_id,
+        name=sdk_cluster.cluster_name or "unknown",
+        state=sdk_cluster.state.value if sdk_cluster.state else "UNKNOWN",
+        data_security_mode=mode if isinstance(mode, str) else None,
+    )
 
 
 def to_interactive_clusters(sdk_clusters: Iterable[Any]) -> list[ClusterInfo]:
     """Snapshot UI/API-created SDK clusters as ``ClusterInfo``, dropping job clusters."""
     return [
-        ClusterInfo(
-            cluster_id=c.cluster_id,
-            name=c.cluster_name or "unknown",
-            state=c.state.value if c.state else "UNKNOWN",
-        )
+        to_cluster_info(c)
         for c in sdk_clusters
         if getattr(c.cluster_source, "value", None) in _INTERACTIVE_SOURCES
     ]
 
 
-def cluster_preference_key(cluster: ClusterInfo) -> tuple[bool, str]:
-    """Sort key ranking clusters: RUNNING first, then by name."""
-    return (cluster.state != "RUNNING", cluster.name.casefold())
+def _site_rank(cluster: ClusterInfo) -> int:
+    """Return the site's rank for *cluster* (lower is preferred), or 0 without one."""
+    return _site.cluster_rank(cluster) if _site.cluster_rank is not None else 0
+
+
+def cluster_preference_key(cluster: ClusterInfo) -> tuple[int, bool, str]:
+    """Sort key ranking clusters: site rank, then RUNNING first, then by name."""
+    return (_site_rank(cluster), cluster.state != "RUNNING", cluster.name.casefold())
 
 
 def pick_running_alternative(
-    clusters: Iterable[ClusterInfo], exclude_id: str
+    clusters: Iterable[ClusterInfo], primary: ClusterInfo
 ) -> ClusterInfo | None:
-    """Return the first RUNNING cluster by name other than *exclude_id*, or ``None``."""
+    """Return the best RUNNING cluster to use in place of *primary*, or ``None``.
+
+    A cluster ranked worse than *primary* by the site is never chosen.
+    """
+    max_rank = _site_rank(primary)
     return min(
-        (c for c in clusters if c.state == "RUNNING" and c.cluster_id != exclude_id),
+        (
+            c
+            for c in clusters
+            if c.state == "RUNNING"
+            and c.cluster_id != primary.cluster_id
+            and _site_rank(c) <= max_rank
+        ),
         key=cluster_preference_key,
         default=None,
     )
@@ -205,8 +232,8 @@ def resolve_cluster(
     """Return the best available cluster to connect to.
 
     Checks the configured cluster's state via the Databricks SDK.
-    If it's RUNNING, returns it as-is. If not, finds the first
-    alphabetically-sorted RUNNING cluster. If none are running,
+    If it's RUNNING, returns it as-is. If not, picks the best RUNNING
+    cluster (site rank, then name). If none are running,
     falls back to the original.
 
     Parameters
@@ -242,10 +269,10 @@ def resolve_cluster(
             original_state="UNKNOWN",
         )
 
-    # Find a running alternative (alphabetical by name), unless the user named
+    # Find a running alternative, unless the user named
     # this cluster explicitly — then honor their choice and never swap away.
     if configured.state != "RUNNING" and not explicit:
-        alt = pick_running_alternative(clusters, cluster_id)
+        alt = pick_running_alternative(clusters, configured)
         if alt is not None:
             if configured.state == "TERMINATED":
                 _start_cluster_background(cluster_id, host, profile)

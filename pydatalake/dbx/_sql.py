@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pandas as pd
 
+from pydatalake import _site
 from pydatalake._lazy import install_extras_hint
 from pydatalake.dbx import _config
 from pydatalake.dbx._remote_context import _RemoteContext
@@ -75,7 +76,7 @@ class DatabricksSQLExecutor(_RemoteContext):
         code = (
             f"import base64 as _b64\n"
             f'_sql = _b64.b64decode("{sql_b64}").decode()\n'
-            f"_pdf = spark.sql(_sql).limit({max_rows}).toPandas()\n"
+            f"{self._query_code(sql, max_rows)}\n"
             f"_nrows = len(_pdf)\n"
             f'_pdf.to_parquet("{driver_path}")\n'
             f'print(f"ROWS:{{_nrows}}")'
@@ -101,6 +102,15 @@ class DatabricksSQLExecutor(_RemoteContext):
             self._cleanup_driver_file(driver_path)
             if local_path and os.path.exists(local_path):
                 os.remove(local_path)
+
+    @staticmethod
+    def _query_code(sql: str, max_rows: int) -> str:
+        """Return the cluster-side code that turns ``_sql`` into the DataFrame ``_pdf``."""
+        for build in _site.cluster_query_builders:
+            code = build(sql, max_rows)
+            if code is not None:
+                return code
+        return f"_pdf = spark.sql(_sql).limit({max_rows}).toPandas()"
 
     def _download_file(self, driver_path: str) -> str:
         """Download a driver file via the shared chunked-download transport."""

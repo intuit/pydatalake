@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from pydatalake.dbx._cluster import pick_running_alternative, to_interactive_clusters
+from pydatalake.dbx._cluster import (
+    pick_running_alternative,
+    to_cluster_info,
+    to_interactive_clusters,
+)
 from pydatalake.exceptions import ClusterNotRunningError
 
 
@@ -221,8 +225,8 @@ def run_with_fallback(
     """Execute Python code, falling back to a running cluster on failure.
 
     Attempts ``cluster_id`` first. If it raises ``ClusterNotRunningError``,
-    retries on the first running interactive cluster by name. Raises
-    ``ClusterNotRunningError`` if there is none.
+    retries on the best running interactive cluster (site rank, then name).
+    Raises ``ClusterNotRunningError`` if there is none.
 
     Parameters
     ----------
@@ -264,11 +268,13 @@ def run_with_fallback(
     except ClusterNotRunningError:
         pass
 
-    fallback = pick_running_alternative(to_interactive_clusters(w.clusters.list()), cluster_id)
+    clusters = to_interactive_clusters(w.clusters.list())
+    primary = to_cluster_info(w.clusters.get(cluster_id))
+    fallback = pick_running_alternative(clusters, primary)
 
     if fallback is None:
         raise ClusterNotRunningError(
-            f"Cluster {cluster_id} is not running and no other running clusters found in workspace"
+            f"Cluster {cluster_id} is not running and no other suitable running cluster was found"
         )
 
     if on_fallback is not None:

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from pydatalake import _site
 from pydatalake.exceptions import (
     AuthenticationError,
     ClusterNotRunningError,
@@ -634,3 +635,33 @@ class TestClusterResolutionInExecutor:
                 executor._resolve_cluster()
 
         mock_resolve.assert_called_once()
+
+
+class TestClusterQueryBuilders:
+    """A site can replace the cluster-side code that runs the query."""
+
+    def _sent_code(self, monkeypatch, builders, sql="SELECT 1"):
+        monkeypatch.setattr(_site, "cluster_query_builders", builders)
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, _ = _make_executor()
+        with patch.object(executor, "_execute", return_value="ROWS:0") as execute:
+            executor.run_sql(sql, max_rows=7)
+        return execute.call_args_list[0].args[0]
+
+    def test_default_code_without_builders(self, monkeypatch):
+        code = self._sent_code(monkeypatch, [])
+        assert "_pdf = spark.sql(_sql).limit(7).toPandas()\n" in code
+
+    def test_first_builder_that_returns_code_wins(self, monkeypatch):
+        seen = []
+
+        def skip(sql, max_rows):
+            seen.append((sql, max_rows))
+            return None
+
+        code = self._sent_code(
+            monkeypatch, [skip, lambda sql, max_rows: "_pdf = custom(_sql)\n", lambda *_: "no"]
+        )
+        assert seen == [("SELECT 1", 7)]
+        assert "_pdf = custom(_sql)\n\n_nrows = len(_pdf)" in code
+        assert "spark.sql(_sql)" not in code

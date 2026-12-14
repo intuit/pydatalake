@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from pydatalake import _site
 from pydatalake.dbx._cluster import (
     ClusterInfo,
     ClusterNameError,
@@ -16,6 +17,7 @@ from pydatalake.dbx._cluster import (
     pick_running_alternative,
     resolve_cluster,
     resolve_cluster_id_by_name,
+    to_cluster_info,
 )
 
 
@@ -59,8 +61,29 @@ class TestClusterPreference:
             ClusterInfo("2", "beta", "TERMINATED"),
             ClusterInfo("3", "gamma", "RUNNING"),
         ]
-        assert pick_running_alternative(clusters, "1").cluster_id == "3"
-        assert pick_running_alternative(clusters[:2], "1") is None
+        assert pick_running_alternative(clusters, clusters[0]).cluster_id == "3"
+        assert pick_running_alternative(clusters[:2], clusters[0]) is None
+
+    def test_site_rank_orders_clusters_and_blocks_a_worse_alternative(self, monkeypatch):
+        monkeypatch.setattr(
+            _site, "cluster_rank", lambda c: 0 if c.data_security_mode == "USER_ISOLATION" else 1
+        )
+        legacy = ClusterInfo("1", "alpha", "RUNNING", "LEGACY_SINGLE_USER")
+        modern = ClusterInfo("2", "beta", "RUNNING", "USER_ISOLATION")
+        stopped = ClusterInfo("3", "gamma", "TERMINATED", "USER_ISOLATION")
+
+        assert sorted([legacy, modern], key=cluster_preference_key) == [modern, legacy]
+        # A legacy primary may move to a better-ranked cluster, never the reverse.
+        assert pick_running_alternative([legacy, modern], legacy) is modern
+        assert pick_running_alternative([legacy, stopped], stopped) is None
+
+    def test_to_cluster_info_reads_the_security_mode(self):
+        sdk_cluster = MagicMock(cluster_id="1", cluster_name="alpha")
+        sdk_cluster.state.value = "RUNNING"
+        sdk_cluster.data_security_mode.value = "USER_ISOLATION"
+        assert to_cluster_info(sdk_cluster) == ClusterInfo(
+            "1", "alpha", "RUNNING", "USER_ISOLATION"
+        )
 
 
 class TestFetchClusters:

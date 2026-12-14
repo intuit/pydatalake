@@ -24,6 +24,7 @@ import narwhals as nw
 import sqlglot
 from sqlglot import exp
 
+from pydatalake import _site
 from pydatalake._constants import (
     DEFAULT_AWS_ACCOUNT_ID,
     DEFAULT_AWS_PROFILE,
@@ -476,14 +477,14 @@ class DuckDBBackend(Backend):
         """Rewrite table references in SQL to ``read_parquet()`` or ``delta_scan()``."""
         return self._rewrite_lake_tables(query)[0]
 
-    def _rewrite_lake_tables(self, query: str) -> tuple[str, bool]:
-        """Rewrite catalog table references and report whether any were replaced.
+    def _rewrite_lake_tables(self, query: str) -> tuple[str, list[str]]:
+        """Rewrite catalog table references and return the tables that were replaced.
 
         Parses the query with sqlglot, finds all ``exp.Table`` nodes,
         resolves each via Glue, and replaces with the appropriate DuckDB
         table function.
         """
-        reads_lake = False
+        tables: dict[str, None] = {}  # ordered, distinct
         parsed = sqlglot.parse_one(query, dialect="duckdb")
 
         # Collect CTE names so we don't try to resolve them as real tables
@@ -539,11 +540,11 @@ class DuckDBBackend(Backend):
             if alias:
                 replacement = replacement.as_(alias)
             table.replace(replacement)
-            reads_lake = True
+            tables[f"{database}.{table_name}"] = None
 
         result = parsed.sql(dialect="duckdb")
         _logger.debug("Rewritten SQL: %s", result)
-        return result, reads_lake
+        return result, list(tables)
 
     @staticmethod
     def _warn_no_partition_filter(
@@ -606,7 +607,7 @@ class DuckDBBackend(Backend):
 
     def _execute_inner(self, query: str) -> nw.DataFrame:
         try:
-            rewritten, reads_lake = self._rewrite_lake_tables(query)
+            rewritten, tables = self._rewrite_lake_tables(query)
         except Exception as exc:
             # A failure during the rewrite is always on a catalog table.
             if self._is_s3_access_denied(exc):
@@ -624,9 +625,12 @@ class DuckDBBackend(Backend):
             arrow_table = conn.execute(rewritten).to_arrow_table()
         except Exception as exc:
             # The query may also read the caller's own S3 paths.
-            if reads_lake and self._is_s3_access_denied(exc):
+            if tables and self._is_s3_access_denied(exc):
                 raise DirectS3AccessDeniedError() from exc
             raise
+        for hook in _site.direct_read_hooks:
+            for table in tables:
+                hook(table)
         return nw.from_native(arrow_table)
 
     async def execute_async(self, query: str, **kwargs) -> nw.DataFrame:
