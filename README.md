@@ -749,6 +749,14 @@ pydatalake toggle-off                          # same as uninstall-skills
 
 Safe to run even if skills were never installed. To fully remove skills, also uninstall the package (skills auto-sync on every CLI invocation).
 
+### `pydatalake install-menubar`
+
+Live connection status in the macOS menubar, with one-click reconnect. Requires [SwiftBar](https://github.com/swiftbar/SwiftBar) (`brew install --cask swiftbar`). Remove it with `pydatalake uninstall-menubar`.
+
+```shell
+pydatalake install-menubar
+```
+
 ### `pydatalake jdbc-setup`
 
 Generate an IntelliJ-family (PyCharm, DataGrip, IntelliJ IDEA) Database-tool data source entry for your configured backend.

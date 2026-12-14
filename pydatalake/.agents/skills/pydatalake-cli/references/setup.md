@@ -22,6 +22,9 @@ This reads the last saved state. Add `--live` to check the credentials now. With
 each connection's `state` before acting on the top-level `status`: `unreachable` means a network
 problem, not expired credentials, so do not re-authenticate that connection.
 
+On macOS, a user who wants to see this all the time can run `pydatalake install-menubar`
+(requires SwiftBar) for live status in the menubar. Suggest it; don't run it for them.
+
 > The agent must **not** run `pydatalake config ...` to set up or edit connections — configuration
 > is owned entirely by `pydatalake login`. Never write `~/.pydatalake.toml` directly.
 

@@ -49,6 +49,7 @@ configuration is owned by `pydatalake login`.
 ## Integrations & maintenance
 
 `pydatalake jdbc-setup` (PyCharm/DataGrip datasource),
+`pydatalake install-menubar` / `uninstall-menubar` (macOS menubar status, needs SwiftBar),
 `pydatalake install-skills` / `uninstall-skills` (agent skills),
 `pydatalake version`, `pydatalake upgrade`.
 

@@ -162,6 +162,8 @@ pydatalake status --live         # check each connection's credentials now
 
 `--live` asks each configured backend whether the saved credentials still work, without going through a warehouse or cluster (BigQuery runs a `SELECT 1`). A `connected` or `failed` result is saved as the new status. A backend that cannot be reached (timeout, network error) is shown as `unreachable` and its saved status is left alone. With `--live`, the JSON payload adds `"live": true`, and each configured connection carries `elapsed_s` and, when not connected, a `detail` reason. The command exits 1 when any configured connection is `failed` or `unreachable`.
 
+`--format swiftbar` prints the same live check as a [SwiftBar](https://github.com/swiftbar/SwiftBar) menu. It always checks live and always exits `0`. You don't normally run it yourself: [`pydatalake install-menubar`](#pydatalake-install-menubar) sets it up.
+
 The JSON payload exposes an overall `status` (`ok` / `partial` / `failed` / `not_configured`) plus a per-connection `state` (`connected` / `failed` / `not_configured`, and `unreachable` with `--live`). Connected backends also carry `authed_ago` — how long ago you last authenticated (recorded on `login` / `auth`, not on passive checks). Databricks additionally carries `expires_in` (its access-token refresh countdown); AWS does not, because its STS credential expiry is not knowable locally:
 
 ```json
@@ -431,6 +433,36 @@ pydatalake toggle-off                          # same as uninstall-skills
 
 Safe to run even if skills were never installed. Note that skills auto-sync on every CLI
 invocation, so to fully remove skills, also uninstall the package.
+
+## `pydatalake install-menubar`
+
+Show live connection status in the macOS menubar, so you notice an expired connection before a query fails. Requires [SwiftBar](https://github.com/swiftbar/SwiftBar), which pydatalake does not install for you:
+
+```shell
+brew install --cask swiftbar   # then open SwiftBar once and choose a plugin folder
+pydatalake install-menubar
+```
+
+This writes a small `pydatalake.10m.sh` plugin into SwiftBar's plugin folder. The plugin runs `pydatalake status --live` every 10 minutes, and **Check now** in the menu runs it sooner. Like `status --live`, each check saves `connected` / `failed` results to `~/.pydatalake.toml`. Each check contacts every configured backend (BigQuery runs a `SELECT 1` job), may refresh the Databricks token, and runs any AWS credential helper you have configured.
+
+| Icon | Meaning |
+|------|---------|
+| Green | Every configured connection is connected |
+| Yellow | A backend didn't respond (network problem); credentials unknown |
+| Red | A connection's credentials failed |
+| Grey | Nothing is configured yet |
+
+Each connection's row shows its state and the reason. A failed connection gets a **Reconnect** item, which opens Terminal and runs `pydatalake auth -c <connection>`, then refreshes the menu. Unreachable connections get none: check your network instead.
+
+The plugin calls the CLI by its full path, so `pipx upgrade` updates the menubar with no reinstall. It also saves your shell's `PATH` at install time, because SwiftBar's own `PATH` can't see tools like the `databricks` CLI. Re-run `install-menubar` if you reinstall pydatalake somewhere else or move those tools. The menu sees only that `PATH`, not other shell variables such as `AWS_PROFILE` or proxy settings, so a connection that depends on them can show as failed in the menu while it works in your terminal. The saved `PATH` is written into the plugin file, so check it before committing the plugin folder to a dotfiles repo. On Windows and Linux the command explains that the menubar is macOS only and exits `1`.
+
+## `pydatalake uninstall-menubar`
+
+Remove the menubar plugin from SwiftBar. It's safe to run when nothing is installed, including on Windows and Linux.
+
+```shell
+pydatalake uninstall-menubar
+```
 
 ## `pydatalake jdbc-setup`
 
