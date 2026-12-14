@@ -9,6 +9,20 @@ Entries after 0.1.0 are generated from pull request titles by
 
 <!-- git-cliff: end of header -->
 
+## 0.3.0 - 2026-12-14
+
+### Added
+
+- Query refusal errors, site fetcher options and CLI warnings ([#26](https://github.com/intuit/pydatalake/pull/26))
+- **Breaking:** Site hooks for cluster queries, direct reads and cluster ranking ([#27](https://github.com/intuit/pydatalake/pull/27))
+- **Breaking:** Update check and package index; remove the MCP server ([#28](https://github.com/intuit/pydatalake/pull/28))
+- MacOS menubar status via SwiftBar ([#29](https://github.com/intuit/pydatalake/pull/29))
+
+### Fixed
+
+- Duckdb iceberg and access-denied handling, config escaping ([#25](https://github.com/intuit/pydatalake/pull/25))
+
+
 ## 0.2.0 - 2026-12-14
 
 ### Added
