@@ -9,8 +9,12 @@ from unittest.mock import MagicMock, patch
 import narwhals as nw
 import pyarrow as pa
 import pytest
+from botocore.exceptions import ClientError
 
+import pydatalake.core._fetcher as _fetcher_mod
 from pydatalake.backends.base import Backend
+from pydatalake.core._fetcher import DataFetcher
+from pydatalake.exceptions import DirectS3AccessDeniedError
 
 if TYPE_CHECKING:
     from pydatalake.backends.duckdb import DuckDBBackend
@@ -31,6 +35,8 @@ def _glue_table_response(
     if storage_format == "delta":
         params["spark.sql.sources.provider"] = "delta"
         input_fmt = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
+    elif storage_format == "iceberg":
+        params["table_type"] = "ICEBERG"
 
     columns = [
         {"Name": "col1", "Type": "string"},
@@ -129,7 +135,7 @@ class TestDuckDBBackendContract:
         mock_conn.execute.return_value.to_arrow_table.return_value = arrow_table
         backend._conn = mock_conn
 
-        with patch.object(backend, "_rewrite_sql", return_value="SELECT 1"):
+        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", False)):
             result = backend.execute("SELECT * FROM schema.table")
 
         assert isinstance(result, nw.DataFrame)
@@ -144,7 +150,7 @@ class TestDuckDBBackendContract:
         mock_conn.execute.return_value.to_arrow_table.return_value = arrow_table
         backend._conn = mock_conn
 
-        with patch.object(backend, "_rewrite_sql", return_value="SELECT 1"):
+        with patch.object(backend, "_rewrite_lake_tables", return_value=("SELECT 1", False)):
             result = await backend.execute_async("SELECT * FROM schema.table")
 
         assert isinstance(result, nw.DataFrame)
@@ -1164,7 +1170,9 @@ class TestExecuteDelta:
 
         # First call with delta_scan — should load extension
         with patch.object(
-            backend, "_rewrite_sql", return_value="SELECT * FROM DELTA_SCAN('s3://x')"
+            backend,
+            "_rewrite_lake_tables",
+            return_value=("SELECT * FROM DELTA_SCAN('s3://x')", True),
         ):
             backend.execute("SELECT * FROM db.delta_tbl")
 
@@ -1176,7 +1184,9 @@ class TestExecuteDelta:
         mock_conn.install_extension.reset_mock()
         mock_conn.load_extension.reset_mock()
         with patch.object(
-            backend, "_rewrite_sql", return_value="SELECT * FROM DELTA_SCAN('s3://y')"
+            backend,
+            "_rewrite_lake_tables",
+            return_value=("SELECT * FROM DELTA_SCAN('s3://y')", True),
         ):
             backend.execute("SELECT * FROM db.delta_tbl2")
 
@@ -1251,3 +1261,142 @@ class TestDuckDBInFetcher:
 
         with pytest.raises(ValueError, match="duckdb"):
             DataFetcher(backend="invalid_backend")
+
+
+def _setup_backend(meta_map: dict) -> DuckDBBackend:
+    """Create a backend with cached table metadata and mocked file resolution."""
+    from pydatalake.backends.duckdb import _TableMeta
+
+    backend = _make_backend()
+    for key, meta_kwargs in meta_map.items():
+        backend._table_meta_cache[key] = _TableMeta(**meta_kwargs)
+    backend._resolve_files_for_table = MagicMock(
+        return_value=["s3://bucket/file1.parquet", "s3://bucket/file2.parquet"]
+    )
+    return backend
+
+
+def _client_error(code: str, operation: str = "ListObjectsV2") -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": "Access Denied"}}, operation)
+
+
+class _HTTPException(Exception):
+    """Stand-in for ``duckdb.HTTPException``, which carries ``status_code``."""
+
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+_LAKE_TABLE = {"location": "s3://bucket/db/tbl", "partition_keys": []}
+
+
+class TestIcebergDetection:
+    """Iceberg tables are refused rather than read as raw parquet files."""
+
+    @pytest.mark.parametrize("table_type", ["ICEBERG", "iceberg"])
+    def test_detect_format(self, table_type):
+        from pydatalake.backends.duckdb import DuckDBBackend
+
+        glue_table = _glue_table_response("s3://bucket/ice", storage_format="iceberg")["Table"]
+        glue_table["Parameters"]["table_type"] = table_type
+
+        assert DuckDBBackend._detect_format(glue_table) == "iceberg"
+
+    def test_rewrite_raises_before_listing_s3(self):
+        backend = _make_backend()
+        mock_glue = MagicMock()
+        mock_glue.get_table.return_value = _glue_table_response(
+            "s3://bucket/ice", storage_format="iceberg", partition_keys=["year"]
+        )
+        backend._session = MagicMock()
+        backend._session.client.return_value = mock_glue
+
+        with pytest.raises(NotImplementedError, match="Iceberg.*athena"):
+            backend._rewrite_sql("SELECT * FROM db.ice WHERE year = '2025'")
+
+        mock_glue.get_partitions.assert_not_called()
+        backend._session.client.assert_called_once_with("glue")
+
+    def test_iceberg_without_location_still_refused(self):
+        backend = _make_backend()
+        glue_resp = _glue_table_response("s3://bucket/ice", storage_format="iceberg")
+        del glue_resp["Table"]["StorageDescriptor"]["Location"]
+        backend._session = MagicMock()
+        backend._session.client.return_value.get_table.return_value = glue_resp
+
+        with pytest.raises(NotImplementedError, match="Iceberg"):
+            backend._rewrite_sql("SELECT * FROM db.ice")
+
+
+class TestDirectS3AccessDenied:
+    """S3 denials on catalog-table reads surface as DirectS3AccessDeniedError."""
+
+    def test_listing_denial_is_wrapped(self):
+        backend = _setup_backend(
+            {"db.tbl": {**_LAKE_TABLE, "storage_format": "parquet", "partition_keys": ["year"]}}
+        )
+        denial = _client_error("AccessDenied")
+        backend._resolve_files_for_table.side_effect = denial
+
+        with pytest.raises(DirectS3AccessDeniedError, match="athena") as excinfo:
+            backend.execute("SELECT * FROM db.tbl WHERE year = '2025'")
+
+        assert excinfo.value.__cause__ is denial
+
+    @pytest.mark.parametrize(
+        "denial",
+        [
+            _HTTPException("HTTP GET error on 'https://bucket.s3.amazonaws.com/f'", 403),
+            RuntimeError("IO Error: HTTP GET error on 'https://b/f.parquet' (HTTP 403)"),
+            RuntimeError("Generic delta kernel error: 403 Forbidden"),
+        ],
+    )
+    def test_read_denial_is_wrapped(self, denial):
+        backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
+        backend._conn = MagicMock()
+        backend._conn.execute.side_effect = denial
+
+        with pytest.raises(DirectS3AccessDeniedError) as excinfo:
+            backend.execute("SELECT * FROM db.tbl")
+
+        assert excinfo.value.__cause__ is denial
+
+    def test_denial_on_callers_own_s3_path_passes_through(self):
+        backend = _make_backend()
+        backend._conn = MagicMock()
+        denial = RuntimeError("HTTP GET error on 'https://team/f.parquet' (HTTP 403)")
+        backend._conn.execute.side_effect = denial
+
+        with pytest.raises(RuntimeError) as excinfo:
+            backend.execute("SELECT * FROM read_parquet('s3://team/f.parquet')")
+
+        assert excinfo.value is denial
+
+    def test_glue_denial_passes_through(self):
+        backend = _make_backend()
+        denial = _client_error("AccessDeniedException", operation="GetTable")
+
+        with (
+            patch.object(backend, "_resolve_table_meta", side_effect=denial),
+            pytest.raises(ClientError) as excinfo,
+        ):
+            backend.execute("SELECT * FROM db.tbl")
+
+        assert excinfo.value is denial
+
+    def test_fetcher_falls_back_to_athena(self):
+        backend = _make_backend()
+        fallback = MagicMock(spec=Backend)
+        fallback.name = "athena"
+        fallback.target_dialect = "trino"
+        fallback.execute.return_value = nw.from_native(pa.table({"a": [1]}))
+        with patch.object(_fetcher_mod, "is_databricks", return_value=False):
+            fetcher = DataFetcher(
+                backend=backend, fallback_backend=fallback, query_cache_seconds=None
+            )
+            with patch.object(backend, "_execute_inner", side_effect=DirectS3AccessDeniedError()):
+                fetcher.sql("SELECT a FROM db.tbl")
+
+        fallback.execute.assert_called_once()
+        assert fetcher.last_backend_name == "athena"

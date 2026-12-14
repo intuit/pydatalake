@@ -292,7 +292,8 @@ def query(
         envelope: dict[str, object] = {
             "status": "SUCCESS",
             "columns": list(df.columns),
-            "rows": df.to_dict(orient="records"),
+            # A missing value would serialise as the non-standard JSON token ``NaN``.
+            "rows": df.astype(object).where(df.notna(), None).to_dict(orient="records"),
             "row_count": len(df),
             "backend": fetcher.last_backend_name,
             "execution_time_ms": elapsed_ms,

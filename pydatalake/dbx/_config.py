@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,9 @@ from typing import Any
 CONFIG_PATH = Path.home() / ".pydatalake.toml"
 
 _DATABRICKS_KEYS = {"host", "profile", "cluster_id"}
+
+# TOML basic strings forbid raw control characters (incl. DEL); write them as \uXXXX.
+_TOML_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def load_config() -> dict[str, Any]:
@@ -18,19 +22,24 @@ def load_config() -> dict[str, Any]:
     return tomllib.loads(CONFIG_PATH.read_text())
 
 
+def _toml_string(value: str) -> str:
+    """Quote *value* as a TOML basic string, escaping backslashes, quotes and control chars."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = _TOML_CONTROL_CHARS.sub(lambda m: f"\\u{ord(m.group()):04x}", escaped)
+    return f'"{escaped}"'
+
+
 def _format_value(value: object) -> str:
     """Format a single TOML value."""
-    if isinstance(value, str):
-        return f'"{value}"'
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return str(value)
-    return f'"{value}"'
+    return _toml_string(str(value))
 
 
-def save_config(data: dict[str, Any]) -> None:
-    """Write config to ~/.pydatalake.toml in TOML format.
+def dump_toml(data: dict[str, Any]) -> str:
+    """Serialize *data* to TOML text.
 
     Supports two levels only: top-level scalars and one level of ``[section]``
     tables. A dict-valued *sub*-value (a nested sub-table) cannot be serialized
@@ -51,12 +60,17 @@ def save_config(data: dict[str, Any]) -> None:
             for sub_key, sub_value in value.items():
                 if isinstance(sub_value, dict):
                     raise TypeError(
-                        f"save_config cannot serialize nested table '{key}.{sub_key}' — "
+                        f"cannot serialize nested table '{key}.{sub_key}' — "
                         "the writer supports two levels only. Use a flat "
                         f"'{sub_key}_<attr>' key instead."
                     )
                 lines.append(f"{sub_key} = {_format_value(sub_value)}")
-    CONFIG_PATH.write_text("\n".join(lines) + "\n")
+    return "\n".join(lines) + "\n"
+
+
+def save_config(data: dict[str, Any]) -> None:
+    """Write config to ~/.pydatalake.toml in TOML format (see :func:`dump_toml`)."""
+    CONFIG_PATH.write_text(dump_toml(data))
 
 
 def _migrate_legacy_keys(config: dict[str, Any]) -> dict[str, Any]:

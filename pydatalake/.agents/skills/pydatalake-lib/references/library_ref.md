@@ -97,6 +97,7 @@ fetcher.clear_cache()  # remove all cached query results from disk
 - `random_sample=True` returns rows in random order (Athena only).
 - `pandas_kwargs` forwards kwargs to `pandas.read_csv` when reading Athena CSV results (e.g. `pandas_kwargs={"encoding": "latin-1"}`). Ignored by non-Athena backends.
 - `read_parquet()` reads parquet directly from S3 — use it for raw S3 data that isn't a registered table. Accepts a single URI or a DuckDB glob (e.g. `s3://bucket/path/*.parquet`). On `DataFetcher` it delegates to the configured backend, but **only the `duckdb` backend implements it** — Athena/SQL warehouse/spark-remote raise `NotImplementedError` because they require a Hive/Glue catalog entry. Construct with `DataFetcher(backend="duckdb")`, or use the top-level functional API: `from pydatalake import read_parquet; df = read_parquet("s3://...")`. Requires the `[local]` extra.
+- The `duckdb` backend refuses Iceberg tables (use `athena`). If S3 denies its read of a catalog table, the query is retried on `fallback_backend`.
 - `fetch()` / `fetch_async()` are deprecated — use `sql()` / `sql_async()`.
 - Returns `narwhals.DataFrame` (Athena) or `narwhals.LazyFrame` (Spark).
 

@@ -103,6 +103,19 @@ def test_query_format_json(capsys, query_env):
     assert envelope["cache_hit"] is False
 
 
+def test_query_format_json_writes_missing_values_as_null(capsys, query_env):
+    _, fetcher, mock_to_pandas = query_env
+    fetcher.last_backend_name = "athena"
+    fetcher.last_cache_hit = False
+    mock_to_pandas.return_value = pd.DataFrame({"x": [1.5, float("nan")], "t": [pd.NaT, pd.NaT]})
+
+    _run_main(["query", "SELECT 1", "--format", "json"])
+
+    out = capsys.readouterr().out
+    assert "NaN" not in out and "NaT" not in out
+    assert json.loads(out)["rows"] == [{"x": 1.5, "t": None}, {"x": None, "t": None}]
+
+
 def test_query_format_json_with_timestamps(capsys, query_env):
     """Timestamp columns must be serialised to strings, not raise TypeError."""
     _, fetcher, mock_to_pandas = query_env

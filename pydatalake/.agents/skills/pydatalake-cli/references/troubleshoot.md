@@ -2,7 +2,7 @@
 
 Use the **AskQuestion** tool to ask which error the user is seeing:
 
-- **Options:** `AccessDeniedException`, `AuthenticationError`, `Invalid or expired OAuth state`, `bind address already in use`, `localhost didn't send any data`, `OAuth login times out`, `Browser does not open during login`, `Login hangs after authentication`, `SSL certificate error`, `SQL syntax error`, `TYPE_MISMATCH`, `Athena data source / FGAC migration issue`, `Cluster not running`, `ModuleNotFoundError`, `display() not found`, `.toPandas() fails`, Other (paste traceback)
+- **Options:** `AccessDeniedException`, `AuthenticationError`, `Invalid or expired OAuth state`, `bind address already in use`, `localhost didn't send any data`, `OAuth login times out`, `Browser does not open during login`, `Login hangs after authentication`, `SSL certificate error`, `SQL syntax error`, `TYPE_MISMATCH`, `Cluster not running`, `ModuleNotFoundError`, `display() not found`, `.toPandas() fails`, Other (paste traceback)
 
 Then match against these known issues:
 
@@ -25,7 +25,6 @@ Then match against these known issues:
 | `.toPandas()` fails | Wrong conversion | `from pydatalake import to_pandas; pdf = to_pandas(df)`. |
 | Login hangs after "Databricks authentication successful" / `SSLCertVerificationError` | Corporate SSL proxy CA not in Python's bundle | See [SSL certificate errors](#ssl-certificate-errors). |
 | `TYPE_MISMATCH: Cannot apply operator: <type> = <type>` | Athena (Trino) type mismatch | See [Athena TYPE_MISMATCH](#athena-type_mismatch). |
-| Athena fetch fails / table not found / unexpected permissions after the data source change to `AwsDataCatalog` | FGAC migration moved Athena to the `AwsDataCatalog` data source | See [Athena data source change (FGAC migration)](#athena-data-source-change-fgac-migration). |
 
 If nothing matches, ask for the full traceback and investigate.
 
@@ -131,15 +130,3 @@ please complete the login there."* Then retry the original operation.
 - **Browser didn't open** → URL copied to clipboard; user pastes it.
 - **In-context flow fails** (port 8020 blocked, crash) → user runs `pydatalake auth --connection
   databricks` in their own terminal. If first-time / config missing → `pydatalake login`.
-
----
-
-## Athena data source change (FGAC migration)
-
-Athena now runs against the **`AwsDataCatalog`** data source as part of the FGAC migration. Symptoms
-that show up right after this change: queries that used to work fail to fetch data, tables report as
-not found, or access looks different than before.
-
-First confirm the basics — the table exists in `AwsDataCatalog`, and the user's FGAC entitlements
-cover it. If data fetching via Athena still fails after that, this is a migration issue rather than a
-pydatalake bug: **direct the user to the `#fgac-migration-questions` Slack channel** for help.

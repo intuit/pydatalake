@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 import narwhals as nw
@@ -34,7 +35,7 @@ from pydatalake._lazy import install_extras_hint, lazy_import
 from pydatalake.auth import session_profile
 from pydatalake.backends._duckdb_conn import open_duckdb_s3_connection
 from pydatalake.backends.base import Backend
-from pydatalake.exceptions import AuthenticationError
+from pydatalake.exceptions import AuthenticationError, DirectS3AccessDeniedError
 
 if TYPE_CHECKING:
     import duckdb as _duckdb_mod
@@ -47,13 +48,16 @@ _logger = logging.getLogger(__name__)
 # Maximum parquet files to feed DuckDB for a single query.
 _MAX_FILES = 10
 
+# DuckDB httpfs reports "(HTTP 403)"; the delta extension wraps it as "403 Forbidden".
+_HTTP_403_RE = re.compile(r"\bHTTP 403\b|\b403 Forbidden\b", re.IGNORECASE)
+
 
 @dataclasses.dataclass(frozen=True)
 class _TableMeta:
     """Cached metadata for a resolved Glue table."""
 
     location: str
-    storage_format: str  # "parquet" or "delta"
+    storage_format: str  # "parquet", "delta", or "iceberg"
     partition_keys: list[str]
 
 
@@ -175,6 +179,16 @@ class DuckDBBackend(Backend):
         msg_lower = msg.lower()
         return "ExpiredToken" in msg or ("expired" in msg_lower and "token" in msg_lower)
 
+    @staticmethod
+    def _is_s3_access_denied(exc: Exception) -> bool:
+        """Return True if *exc* is S3 refusing a read.
+
+        Glue's ``AccessDeniedException`` is excluded: Athena would hit it too.
+        """
+        if type(exc).__name__ == "ClientError":
+            return getattr(exc, "response", {}).get("Error", {}).get("Code") == "AccessDenied"
+        return getattr(exc, "status_code", None) == 403 or bool(_HTTP_403_RE.search(str(exc)))
+
     def _refresh_credentials(self) -> None:
         """Re-verify AWS credentials and refresh all AWS clients and the DuckDB connection."""
         from pydatalake.auth import validate_credentials
@@ -209,7 +223,8 @@ class DuckDBBackend(Backend):
 
         resp = self._glue().get_table(DatabaseName=database, Name=table)
         tbl = resp["Table"]
-        location = tbl["StorageDescriptor"]["Location"].rstrip("/")
+        # Views and some Iceberg tables have no location.
+        location = tbl.get("StorageDescriptor", {}).get("Location", "").rstrip("/")
         fmt = self._detect_format(tbl)
         partition_keys = [p["Name"] for p in tbl.get("PartitionKeys", [])]
 
@@ -228,8 +243,8 @@ class DuckDBBackend(Backend):
         input_fmt = glue_table.get("StorageDescriptor", {}).get("InputFormat", "")
         if "delta" in input_fmt.lower():
             return "delta"
-        if "parquet" in input_fmt.lower():
-            return "parquet"
+        if params.get("table_type", "").lower() == "iceberg":
+            return "iceberg"
         return "parquet"
 
     @staticmethod
@@ -458,12 +473,17 @@ class DuckDBBackend(Backend):
     # ------------------------------------------------------------------
 
     def _rewrite_sql(self, query: str) -> str:
-        """Rewrite table references in SQL to ``read_parquet()`` or ``delta_scan()``.
+        """Rewrite table references in SQL to ``read_parquet()`` or ``delta_scan()``."""
+        return self._rewrite_lake_tables(query)[0]
+
+    def _rewrite_lake_tables(self, query: str) -> tuple[str, bool]:
+        """Rewrite catalog table references and report whether any were replaced.
 
         Parses the query with sqlglot, finds all ``exp.Table`` nodes,
         resolves each via Glue, and replaces with the appropriate DuckDB
         table function.
         """
+        reads_lake = False
         parsed = sqlglot.parse_one(query, dialect="duckdb")
 
         # Collect CTE names so we don't try to resolve them as real tables
@@ -485,6 +505,12 @@ class DuckDBBackend(Backend):
             meta = self._resolve_table_meta(database, table_name)
             alias = table.alias
 
+            if meta.storage_format == "iceberg":
+                # Reading the data files directly would ignore snapshots and deletes.
+                raise NotImplementedError(
+                    f"DuckDB backend does not support Iceberg tables "
+                    f"({database}.{table_name}). Use the 'athena' backend instead."
+                )
             if meta.storage_format == "delta":
                 replacement = self._make_delta_scan(meta)
             elif meta.partition_keys:
@@ -513,10 +539,11 @@ class DuckDBBackend(Backend):
             if alias:
                 replacement = replacement.as_(alias)
             table.replace(replacement)
+            reads_lake = True
 
         result = parsed.sql(dialect="duckdb")
         _logger.debug("Rewritten SQL: %s", result)
-        return result
+        return result, reads_lake
 
     @staticmethod
     def _warn_no_partition_filter(
@@ -578,7 +605,13 @@ class DuckDBBackend(Backend):
             raise
 
     def _execute_inner(self, query: str) -> nw.DataFrame:
-        rewritten = self._rewrite_sql(query)
+        try:
+            rewritten, reads_lake = self._rewrite_lake_tables(query)
+        except Exception as exc:
+            # A failure during the rewrite is always on a catalog table.
+            if self._is_s3_access_denied(exc):
+                raise DirectS3AccessDeniedError() from exc
+            raise
         conn = self._get_connection()
 
         if not self._delta_loaded and "delta_scan" in rewritten.lower():
@@ -587,7 +620,13 @@ class DuckDBBackend(Backend):
             self._delta_loaded = True
 
         _logger.info("Executing query: %s", query)
-        arrow_table = conn.execute(rewritten).to_arrow_table()
+        try:
+            arrow_table = conn.execute(rewritten).to_arrow_table()
+        except Exception as exc:
+            # The query may also read the caller's own S3 paths.
+            if reads_lake and self._is_s3_access_denied(exc):
+                raise DirectS3AccessDeniedError() from exc
+            raise
         return nw.from_native(arrow_table)
 
     async def execute_async(self, query: str, **kwargs) -> nw.DataFrame:

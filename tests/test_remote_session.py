@@ -87,6 +87,10 @@ def _set_execute_responses(mock_client, responses: list[str]):
 # ---------------------------------------------------------------------------
 
 
+class _Frame(pd.DataFrame):
+    """A DataFrame subclass, defined at module level so it can be pickled."""
+
+
 class TestMarshallingEncode:
     def test_primitive_int_uses_repr(self):
         from pydatalake.remote_session import _encode_value
@@ -122,6 +126,12 @@ class TestMarshallingEncode:
         kind, payload = _encode_value(None)
         assert kind == "repr"
         assert payload == "None"
+
+    def test_pandas_subclass_is_pickled_to_keep_its_type(self):
+        from pydatalake.remote_session import _encode_value
+
+        kind, _ = _encode_value(_Frame({"a": [1]}))
+        assert kind == "pickle"
 
     def test_pandas_dataframe_uses_arrow(self):
         from pydatalake.remote_session import _encode_value

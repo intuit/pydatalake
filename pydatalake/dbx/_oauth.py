@@ -74,10 +74,10 @@ def _write_cli_token_cache(host: str, token: Token) -> None:
         host_key = _token_cache_host_key(host)
 
         try:
-            data: dict = json.loads(_CLI_TOKEN_CACHE_PATH.read_text(encoding="utf-8"))
-            if not isinstance(data.get("tokens"), dict):
-                raise ValueError("unexpected structure")
-        except (FileNotFoundError, json.JSONDecodeError, ValueError):
+            data = json.loads(_CLI_TOKEN_CACHE_PATH.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("tokens"), dict):
             data = {"version": 1, "tokens": {}}
 
         entry: dict = {

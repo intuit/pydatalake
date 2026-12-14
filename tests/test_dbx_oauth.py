@@ -478,3 +478,16 @@ def test_ensure_callback_server_handles_port_in_use():
         assert oauth_mod._server is None
     finally:
         oauth_mod._server = original_server
+
+
+def test_write_cli_token_cache_top_level_not_a_dict(tmp_path):
+    """A cache file whose JSON is not an object is replaced, not crashed on."""
+    cache_path = tmp_path / "token-cache.json"
+    cache_path.write_text("[]")
+    token = _make_sdk_token(access_token="fresh")
+
+    with patch.object(oauth_mod, "_CLI_TOKEN_CACHE_PATH", cache_path):
+        oauth_mod._write_cli_token_cache("https://myorg.databricks.com", token)
+
+    data = json.loads(cache_path.read_text())
+    assert data["tokens"]["https://myorg.databricks.com"]["access_token"] == "fresh"

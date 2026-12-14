@@ -32,7 +32,7 @@ from pydatalake.backends.base import Backend, BackendStr, SqlDialect
 from pydatalake.dbx._config import get as _dbx_cfg_get
 from pydatalake.dbx._config import get_athena_config as _get_athena_config
 from pydatalake.dbx._config import get_bigquery_config as _get_bigquery_config
-from pydatalake.exceptions import AuthenticationError
+from pydatalake.exceptions import AuthenticationError, DirectS3AccessDeniedError
 from pydatalake.sql._builder import build_table_query
 from pydatalake.sql._env import is_databricks
 from pydatalake.sql._pii import assert_pii_allowed
@@ -63,6 +63,8 @@ def _resolve(explicit: str | _Unset | None, config_val: str | None, default: str
 
 def _is_access_denied_error(exc: Exception) -> bool:
     """Check if an exception is an access denied / permission error."""
+    if isinstance(exc, DirectS3AccessDeniedError):
+        return True
     # botocore.exceptions.ClientError with AccessDenied codes
     error_class = type(exc).__name__
     if error_class == "ClientError":

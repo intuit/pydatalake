@@ -105,6 +105,9 @@ or Databricks cluster is needed — only AWS credentials.
   for efficient file listing.
 - **Unpartitioned parquet** — Not supported (S3 glob is prohibitively slow). Use
   `"sqlwarehouse"` or `"athena"` instead.
+- **Iceberg tables** — Not supported; the query is refused. Use `"athena"` instead.
+- **S3 access denied** — If S3 refuses the read of a catalog table, the query is retried on
+  the `fallback_backend` (when one is set), as for other access errors.
 
 ### Setup
 

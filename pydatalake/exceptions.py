@@ -86,3 +86,17 @@ class SensitiveDataAccessError(Exception):
             "  - Humans with entitlement: see the 'Sensitive data and AI agents' "
             "section of the pydatalake user guide"
         )
+
+
+class DirectS3AccessDeniedError(Exception):
+    """Raised when S3 refuses the DuckDB backend's direct read of a catalog table.
+
+    :class:`~pydatalake.DataFetcher` retries the query on its fallback backend.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Access denied: S3 refused the duckdb backend's direct read of a catalog "
+            "table. If access is granted through the catalog (for example Lake "
+            "Formation), use backend='athena'."
+        )

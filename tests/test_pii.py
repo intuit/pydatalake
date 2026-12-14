@@ -203,3 +203,10 @@ class TestRealEnvironmentDetection:
         env = {"CLAUDECODE": "1", "PYDATALAKE_ALLOW_PII": "1"}
         with patch.dict("os.environ", env, clear=True):
             assert _pii.assert_pii_allowed("SELECT decrypt_ssn(ssn) FROM t") is None
+
+
+def test_parse_is_skipped_when_no_sensitive_udf_is_named(monkeypatch):
+    monkeypatch.setenv(SENSITIVE_UDFS_ENV, "decrypt_ssn")
+    with patch.object(_pii.sqlglot, "parse_one") as parse:
+        assert find_sensitive_udfs("SELECT a FROM t") == set()
+    parse.assert_not_called()

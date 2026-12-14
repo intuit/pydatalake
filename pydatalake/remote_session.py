@@ -40,6 +40,7 @@ import base64
 import logging
 import os
 import pickle
+import sys
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
@@ -334,8 +335,9 @@ def _is_primitive(value: Any) -> bool:
 
 
 def _is_pandas_dataframe(value: Any) -> bool:
-    cls = type(value)
-    return cls.__module__.startswith("pandas.") and cls.__name__ == "DataFrame"
+    """True for an exact ``pandas.DataFrame``; subclasses are pickled to keep their type."""
+    pandas = sys.modules.get("pandas")
+    return pandas is not None and type(value) is pandas.DataFrame
 
 
 def _encode_value(value: Any) -> tuple[Codec, str]:
@@ -435,7 +437,7 @@ import pickle as _pk
 _val = {name}
 _t = type(_val)
 _is_primitive = isinstance(_val, (bool, int, float, str, type(None)))
-_is_pandas = _t.__module__.startswith("pandas.") and _t.__name__ == "DataFrame"
+_is_pandas = _t is getattr(__import__("sys").modules.get("pandas"), "DataFrame", None)
 _is_spark = _t.__module__.startswith("pyspark.") and _t.__name__ in (
     "DataFrame", "Column", "GroupedData",
 )

@@ -78,6 +78,11 @@ def find_sensitive_udfs(query: str) -> set[str]:
     set[str]
         Lowercased UDF names found, empty if none.
     """
+    # A call must spell the name; skip the parse otherwise.
+    names = sensitive_udfs()
+    lowered = query.lower()
+    if not any(udf in lowered for udf in names):
+        return set()
     try:
         parsed = sqlglot.parse_one(query)
     except sqlglot.errors.SqlglotError:
@@ -91,7 +96,7 @@ def find_sensitive_udfs(query: str) -> set[str]:
         return set()
 
     called = {node.name.lower() for node in parsed.find_all(exp.Anonymous)}
-    return called & sensitive_udfs()
+    return called & names
 
 
 def is_trusted_caller() -> bool:

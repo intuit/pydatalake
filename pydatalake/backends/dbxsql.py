@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import weakref
 from typing import TYPE_CHECKING, Any
 
 import narwhals as nw
@@ -88,6 +89,7 @@ class DatabricksSQLBackend(Backend):
         self._catalog = catalog
         self._schema = schema
         self._connection: Connection | None = None
+        self._close_connection: weakref.finalize | None = None
         self._resolved: bool = False
 
     def _get_access_token(self) -> str | None:
@@ -157,10 +159,13 @@ class DatabricksSQLBackend(Backend):
             connect_kwargs["schema"] = self._schema
 
         t_connect = time.monotonic()
-        self._connection = dbsql.connect(**connect_kwargs)
+        connection = dbsql.connect(**connect_kwargs)
         _logger.debug("dbsql.connect() took %.0fms", (time.monotonic() - t_connect) * 1000)
+        # Close on GC or at interpreter exit, before module teardown.
+        self._close_connection = weakref.finalize(self, connection.close)
+        self._connection = connection
         save_status(DATABRICKS, ConnectionStatus.connected)
-        return self._connection
+        return connection
 
     def execute(self, query: str, **kwargs) -> nw.DataFrame:
         _logger.info("Executing query on SQL warehouse: %s", query)
@@ -221,6 +226,9 @@ class DatabricksSQLBackend(Backend):
 
     def close(self):
         """Close the SQL warehouse connection."""
+        if self._close_connection is not None:
+            self._close_connection.detach()
+            self._close_connection = None
         if self._connection is not None:
             self._connection.close()
             self._connection = None

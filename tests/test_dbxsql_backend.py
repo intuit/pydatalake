@@ -118,6 +118,39 @@ class TestDatabricksSQLBackend:
         backend._connection = None
         backend.close()  # should not raise
 
+    def _connect(self, backend):
+        """Open a connection through a mocked connector and return it."""
+        mock_dbsql = MagicMock()
+        resolved = MagicMock(was_redirected=False, original_state="RUNNING")
+        with (
+            patch.dict("sys.modules", {"databricks.sql": mock_dbsql}),
+            patch.object(_dbxsql_mod, "resolve_warehouse", return_value=resolved),
+        ):
+            _reset_lazy(_dbxsql_mod.dbsql)
+            return backend._get_connection()
+
+    def test_connection_closed_by_finalizer(self):
+        """An unclosed connection is closed via ``weakref.finalize`` (atexit-safe)."""
+        backend = self._make_backend(access_token="tok")
+        conn = self._connect(backend)
+
+        finalizer = backend._close_connection
+        assert finalizer is not None
+        finalizer()
+
+        conn.close.assert_called_once()
+
+    def test_close_detaches_finalizer(self):
+        backend = self._make_backend(access_token="tok")
+        conn = self._connect(backend)
+        finalizer = backend._close_connection
+
+        backend.close()
+
+        conn.close.assert_called_once()
+        assert finalizer is not None and not finalizer.alive
+        assert backend._close_connection is None
+
     def test_get_connection_with_access_token(self):
         backend = self._make_backend(access_token="my-token")
 

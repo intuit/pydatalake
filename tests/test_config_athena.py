@@ -1,8 +1,11 @@
 """Tests for Athena config support in _config.py."""
 
+import tomllib
+
 import pytest
 
 from pydatalake.dbx._config import (
+    dump_toml,
     get_athena_config,
     load_config,
     replace_sections,
@@ -159,3 +162,10 @@ class TestReplaceSections:
 
         loaded = load_config()
         assert loaded["athena"] == {"workgroup": "wg"}
+
+
+def test_dump_toml_escapes_special_characters():
+    """Quotes, backslashes and control characters must not corrupt the file."""
+    value = 'a "quoted" C:\\path\nline\x7f'
+    data = {"top": value, "section": {"key": value}}
+    assert tomllib.loads(dump_toml(data)) == data
