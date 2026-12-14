@@ -9,6 +9,27 @@ Entries after 0.1.0 are generated from pull request titles by
 
 <!-- git-cliff: end of header -->
 
+## 0.2.0 - 2026-12-14
+
+### Added
+
+- Add site customization for extensibility ([#3](https://github.com/intuit/pydatalake/pull/3))
+- Add query validator extensions ([#4](https://github.com/intuit/pydatalake/pull/4))
+- **Breaking:** Call `credential_refresher` with the keyword arguments `aws_profile`, `aws_account_id` and `aws_role`; existing refreshers must be updated ([#5](https://github.com/intuit/pydatalake/pull/5))
+- Allow site skills to overridden ([#7](https://github.com/intuit/pydatalake/pull/7))
+- Improve cluster selection and aws cred state probe ([#9](https://github.com/intuit/pydatalake/pull/9))
+- Add network auth for status ([#16](https://github.com/intuit/pydatalake/pull/16))
+- Support --live status ([#17](https://github.com/intuit/pydatalake/pull/17))
+
+### Fixed
+
+- Footer and artifact creds ([#6](https://github.com/intuit/pydatalake/pull/6))
+
+### Documentation
+
+- Site customization ([#8](https://github.com/intuit/pydatalake/pull/8))
+
+
 ## 0.1.0
 
 Initial open-source release.
