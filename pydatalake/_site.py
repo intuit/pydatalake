@@ -18,10 +18,17 @@ if TYPE_CHECKING:
 SITE_MODULE = "pydatalake_site"
 
 # Extra checks run on every query before execution, after the built-in ones.
-# Each is called as ``check(query, dialect, fetcher)`` and raises to refuse the
-# query. ``dialect`` is the one the query is written in; ``fetcher`` is ``None``
-# for SQL that does not go through a DataFetcher.
+# Each is called as ``check(query, dialect, fetcher)`` and raises
+# ``QueryRefusedError`` to refuse the query. ``dialect`` is the one the query is
+# written in; ``fetcher`` is ``None`` for SQL that does not go through a DataFetcher.
 query_validators: list[Callable[[str, SqlDialect, DataFetcher | None], None]] = []
+
+# Extra ``DataFetcher`` keyword options and their defaults. The values end up in
+# ``fetcher.site_options``, where a query validator can read them.
+fetcher_options: dict[str, object] = {}
+
+# Warning categories the CLI prints. It silences every other warning.
+surfaced_warnings: list[type[Warning]] = []
 
 
 def validate_query(query: str, dialect: SqlDialect, fetcher: DataFetcher | None = None) -> None:

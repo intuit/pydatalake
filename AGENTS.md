@@ -33,7 +33,7 @@ DataFetcher (pydatalake/core/_fetcher.py)     DataWriter (pydatalake/core/_write
 
 | File | Purpose |
 |---|---|
-| `pydatalake/__init__.py` | Public exports: `DataFetcher`, `DataModifier`, `DataWriter`, `MutationNotAllowedError`, `show`, `to_pandas`, `count`, `upload_artifact`, `download_artifact`, `Broadcast`, `portable_udf`, `portable_apply`, `local_to_dbx`, `dbx_to_local`, `SqlDialect`, `auth_databricks` |
+| `pydatalake/__init__.py` | Public exports: `DataFetcher`, `DataModifier`, `DataWriter`, `MutationNotAllowedError`, `QueryRefusedError`, `SensitiveDataAccessError`, `show`, `to_pandas`, `count`, `upload_artifact`, `download_artifact`, `Broadcast`, `portable_udf`, `portable_apply`, `local_to_dbx`, `dbx_to_local`, `SqlDialect`, `auth_databricks` |
 | `pydatalake/core/_fetcher.py` | `DataFetcher` class — main entry point, delegates to backends. Enforces read-only SQL via `validate_read_only()` in `_prepare_query()`. Supports `fallback_backend` (multi-backend fallback on access errors), `sql_server_hostname`/`sql_http_path` overrides, Athena config resolution via `_resolve()` |
 | `pydatalake/core/_modifier.py` | `DataModifier` class — `DataFetcher` subclass that skips read-only SQL validation. For intentional DDL/DML operations. Not documented in SKILL.md (agents don't see it) |
 | `pydatalake/core/_writer.py` | `DataWriter` class — writes DataFrames to tables (Spark only; passthrough on other backends) |
@@ -45,7 +45,7 @@ DataFetcher (pydatalake/core/_fetcher.py)     DataWriter (pydatalake/core/_write
 | `pydatalake/compat.py` | `Broadcast`, `portable_udf`, `portable_apply` — cross-environment helpers for UDFs and broadcast variables |
 | `pydatalake/cli/` | CLI package (`pydatalake` command) — submodules: `_login.py`, `_query.py`, `_columns.py`, `_teams.py`, etc. |
 | `pydatalake/auth.py` | AWS credential verification via the boto3 chain (local only). `credential_refresher` is an optional hook for a site-specific SSO helper |
-| `pydatalake/exceptions.py` | `AuthenticationError`, `BinaryNotFoundError`, `RemoteExecutionError`, `ClusterNotRunningError`, `MutationNotAllowedError` |
+| `pydatalake/exceptions.py` | `AuthenticationError`, `BinaryNotFoundError`, `RemoteExecutionError`, `ClusterNotRunningError`, `QueryRefusedError` (base of `MutationNotAllowedError` and `SensitiveDataAccessError`; shown to the user as written), `DirectS3AccessDeniedError` |
 
 ### `sql/` subpackage (SQL query utilities)
 

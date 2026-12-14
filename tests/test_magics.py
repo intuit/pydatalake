@@ -463,14 +463,15 @@ def test_remote_sql_sensitive_udf_raises_usageerror(ip, magics, monkeypatch):
 
 def test_remote_sql_runs_site_query_validators(ip, magics, monkeypatch):
     from pydatalake import _site
+    from pydatalake.exceptions import QueryRefusedError
 
     def refuse(query, dialect, fetcher):
         assert (dialect, fetcher) == ("spark", None)
-        raise PermissionError(f"refused: {query}")
+        raise QueryRefusedError(f"refused: {query}")
 
     monkeypatch.setattr(_site, "query_validators", [refuse])
     session = _connect(ip, magics)
-    with pytest.raises(PermissionError, match="refused: SELECT 1"):
+    with pytest.raises(UsageError, match="^refused: SELECT 1$"):
         ip.run_cell_magic("pdl_remote_sql", "", "SELECT 1")
     session.set.assert_not_called()
     session.run.assert_not_called()

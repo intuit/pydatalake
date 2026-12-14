@@ -4,11 +4,14 @@ import asyncio
 import logging
 import warnings
 from enum import Enum
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import narwhals as nw
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import boto3
 
 from pydatalake import _site
@@ -186,6 +189,9 @@ class DataFetcher:
     bigquery_location : str, optional
         BigQuery dataset location (e.g. ``"US"``). Resolved explicit param >
         ``[bigquery]`` config > built-in default (``"US"``).
+    **site_options
+        Options registered by a site module (see the site customization guide).
+        Stored in ``site_options``; any other keyword raises ``TypeError``.
 
     Examples
     --------
@@ -215,6 +221,9 @@ class DataFetcher:
     >>> df = asyncio.run(main())
     """
 
+    # Class-level default, for instances built without ``__init__``.
+    site_options: Mapping[str, Any] = MappingProxyType({})
+
     def __init__(
         self,
         database: str | _Unset | None = _UNSET,
@@ -241,7 +250,16 @@ class DataFetcher:
         bigquery_location: str | None = None,
         *,
         session: boto3.session.Session | None = None,
+        **site_options: Any,
     ):
+        unknown = site_options.keys() - _site.fetcher_options.keys()
+        if unknown:
+            raise TypeError(
+                f"{type(self).__name__}() got an unexpected keyword argument "
+                f"{sorted(unknown)[0]!r}"
+            )
+        self.site_options = {**_site.fetcher_options, **site_options}
+
         # Resolve Athena/AWS params: explicit > config file > constant default.
         # Skip config file read in Databricks where Athena params are unused.
         athena_cfg = {} if is_databricks() else _get_athena_config()

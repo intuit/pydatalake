@@ -66,9 +66,8 @@ from pydatalake._internal.display_protocol import make_epilogue
 from pydatalake.backends.base import BackendStr, SqlDialect
 from pydatalake.exceptions import (
     AuthenticationError,
-    MutationNotAllowedError,
+    QueryRefusedError,
     RemoteExecutionError,
-    SensitiveDataAccessError,
 )
 from pydatalake.remote_session import (
     MarshallingError,
@@ -337,9 +336,9 @@ class PydatalakeMagics(Magics):
         try:
             validate_read_only(sql)
             assert_pii_allowed(sql)
-        except (MutationNotAllowedError, SensitiveDataAccessError) as exc:
+            _site.validate_query(sql, "spark")
+        except QueryRefusedError as exc:
             raise UsageError(str(exc)) from None
-        _site.validate_query(sql, "spark")
 
         remote_var = args.var or _DEFAULT_REMOTE_SQL_VAR
         _validate_remote_var(remote_var)
@@ -442,7 +441,7 @@ class PydatalakeMagics(Magics):
             df = fetcher.sql(query, **sql_kwargs)
         except AuthenticationError as exc:
             raise UsageError(f"Authentication failed: {exc}") from None
-        except MutationNotAllowedError as exc:
+        except QueryRefusedError as exc:
             raise UsageError(str(exc)) from None
         except Exception as exc:
             raise UsageError(f"Query failed: {exc}") from None

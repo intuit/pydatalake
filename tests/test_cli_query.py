@@ -1,12 +1,15 @@
 """Tests for pydatalake query CLI command."""
 
 import json
+import warnings
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 
+from pydatalake import _site
 from pydatalake.cli import main
+from pydatalake.exceptions import QueryRefusedError
 
 
 def _run_main(argv):
@@ -927,3 +930,53 @@ def test_query_help_mentions_bigquery():
 
     result = CliRunner().invoke(app, ["query", "--help"])
     assert "bigquery" in result.output
+
+
+def test_refused_query_prints_the_message_as_written(capsys, query_env):
+    _, fetcher, _ = query_env
+    fetcher.sql.side_effect = QueryRefusedError("Refused: reads db.t [ssn]\n  see [/owners]")
+
+    with pytest.raises(SystemExit):
+        _run_main(["query", "SELECT 1", "--format", "csv"])
+
+    err = capsys.readouterr().err
+    assert "Refused: reads db.t [ssn]" in err
+    assert "see [/owners]" in err
+
+
+def test_refused_query_json_includes_findings(capsys, query_env):
+    _, fetcher, _ = query_env
+    fetcher.last_backend_name = "athena"
+    fetcher.sql.side_effect = QueryRefusedError(
+        "Refused: reads db.t\n  ask the data owner", findings={"db.t": {"ssn"}}
+    )
+
+    with pytest.raises(SystemExit):
+        _run_main(["query", "SELECT 1", "--format", "json"])
+
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["error"] == "Refused: reads db.t\n  ask the data owner"
+    # A set is not JSON; it is written as text instead of failing the error path.
+    assert envelope["findings"] == {"db.t": "{'ssn'}"}
+
+
+def test_query_prints_only_surfaced_warnings(capsys, query_env, monkeypatch):
+    _, fetcher, mock_to_pandas = query_env
+    mock_to_pandas.return_value = pd.DataFrame({"x": [1]})
+
+    class Shown(UserWarning):
+        pass
+
+    def sql(*args, **kwargs):
+        warnings.warn(Shown("check this"), stacklevel=1)
+        warnings.warn(UserWarning("library noise"), stacklevel=1)
+        return MagicMock()
+
+    fetcher.sql.side_effect = sql
+    monkeypatch.setattr(_site, "surfaced_warnings", [Shown])
+
+    _run_main(["query", "SELECT 1", "--format", "csv"])
+
+    err = capsys.readouterr().err
+    assert "Warning: check this" in err
+    assert "library noise" not in err

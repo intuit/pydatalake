@@ -7,16 +7,20 @@ import logging
 import re
 import shutil
 import sys
+import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import typer
+from rich.markup import escape
 
 import pydatalake.cli as _cli_mod
+from pydatalake import _site
 from pydatalake.cli import console
 from pydatalake.cli._internal.connection_status import ATHENA, BIGQUERY, _is_configured
 from pydatalake.dbx._config import load_config
+from pydatalake.exceptions import QueryRefusedError
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -56,6 +60,9 @@ def format_error(exc: Exception) -> str:
     the traceback lines in reverse to surface the final ``Exception`` or
     ``Error`` line.
     """
+    if isinstance(exc, QueryRefusedError):
+        # Written for the user, and may span several lines.
+        return str(exc)
     msg = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
     lines = [ln.strip() for ln in msg.splitlines() if ln.strip()]
     for ln in reversed(lines):
@@ -145,12 +152,15 @@ def error_envelope(
     backend_name: str | None,
     fallback_name: str,
 ) -> dict[str, object]:
-    """Build a JSON-serialisable error envelope for CLI output."""
-    return {
+    """Build the error envelope for CLI JSON output."""
+    envelope: dict[str, object] = {
         "status": "FAILED",
         "error": format_error(exc),
         "backend": backend_name if isinstance(backend_name, str) else fallback_name,
     }
+    if isinstance(exc, QueryRefusedError) and exc.findings is not None:
+        envelope["findings"] = exc.findings
+    return envelope
 
 
 def handle_error(
@@ -180,9 +190,9 @@ def handle_error(
 
     if is_json:
         env = error_envelope(exc, backend_name, fallback_name)
-        sys.stdout.write(json.dumps(env, indent=2))
+        sys.stdout.write(json.dumps(env, indent=2, default=str))
     else:
-        console.print(f"[bold red]Error:[/] {format_error(exc)}")
+        console.print(f"[bold red]Error:[/] {escape(format_error(exc))}")
 
     raise typer.Exit(1)
 
@@ -219,6 +229,21 @@ def build_fetcher_kwargs(
         if value is not None:
             kwargs[key] = value
     return kwargs
+
+
+@contextmanager
+def surfaced_warnings(target_console: Console) -> Generator[None, None, None]:
+    """Print warnings raised inside the block whose category is in ``_site.surfaced_warnings``."""
+    categories = tuple(_site.surfaced_warnings)
+    with warnings.catch_warnings(record=True) as caught:
+        for category in categories:
+            warnings.simplefilter("always", category)
+        try:
+            yield
+        finally:
+            for warning in caught:
+                if issubclass(warning.category, categories):
+                    target_console.print(f"[bold yellow]Warning:[/] {escape(str(warning.message))}")
 
 
 @contextmanager

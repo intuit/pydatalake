@@ -34,7 +34,27 @@ class ClusterNotRunningError(RemoteExecutionError):
     pass
 
 
-class MutationNotAllowedError(Exception):
+class QueryRefusedError(Exception):
+    """Raised when a query is refused before it runs.
+
+    The message is shown to the user as is, so it should say what was refused
+    and what to do about it. Query validators registered by a site module should
+    raise this or a subclass.
+
+    Parameters
+    ----------
+    message : str
+        Shown to the user as written.
+    findings : object, optional
+        Details of what was refused, included in ``pdl query --format json`` errors.
+    """
+
+    def __init__(self, message: str, *, findings: object = None) -> None:
+        super().__init__(message)
+        self.findings = findings
+
+
+class MutationNotAllowedError(QueryRefusedError):
     """Raised when a DDL/DML statement is passed to DataFetcher.
 
     DataFetcher only allows read-only queries (SELECT, DESCRIBE, SHOW, EXPLAIN).
@@ -62,7 +82,7 @@ class GoogleSheetError(Exception):
     pass
 
 
-class SensitiveDataAccessError(Exception):
+class SensitiveDataAccessError(QueryRefusedError):
     """Raised when a query calls a UDF that returns cleartext sensitive data.
 
     Non-interactive callers (AI agents, pipes, redirects) are refused so that

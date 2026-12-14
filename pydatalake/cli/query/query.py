@@ -25,6 +25,7 @@ from pydatalake.cli._internal.helpers import (
     build_fetcher_kwargs,
     handle_error,
     status_from_logs,
+    surfaced_warnings,
     validate_backend_config,
 )
 
@@ -225,7 +226,7 @@ def query(
     fetcher = None
     start = time.monotonic()
     try:
-        with status_from_logs(console, "Initializing…"):
+        with surfaced_warnings(console), status_from_logs(console, "Initializing…"):
             fetcher = DataFetcher(**fetcher_kwargs)
             sql_kwargs = {"timeout_seconds": timeout} if timeout is not None else {}
             result = fetcher.sql(sql_text, limit=effective_limit, **sql_kwargs)

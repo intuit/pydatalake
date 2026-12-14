@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pydatalake import _site
+from pydatalake.backends.base import Backend
 from pydatalake.core._fetcher import DataFetcher
 from pydatalake.core._modifier import DataModifier
 from pydatalake.exceptions import MutationNotAllowedError
@@ -130,3 +131,18 @@ def test_query_validators_run_after_the_builtin_checks(check):
 def test_query_validators_are_skipped_when_validation_is_off(check):
     _bare(DataFetcher)._prepare_query("SELECT 1", None, validate=False)
     check.assert_not_called()
+
+
+def test_fetcher_accepts_registered_site_options(monkeypatch):
+    monkeypatch.setattr(_site, "fetcher_options", {"check_access": True, "level": "strict"})
+    fetcher = DataFetcher(backend=MagicMock(spec=Backend), check_access=False)
+    assert fetcher.site_options == {"check_access": False, "level": "strict"}
+
+
+def test_fetcher_rejects_an_unregistered_option():
+    with pytest.raises(TypeError, match="unexpected keyword argument 'check_access'"):
+        DataFetcher(backend=MagicMock(spec=Backend), check_access=False)
+
+
+def test_site_options_default_to_empty_without_init():
+    assert dict(_bare(DataFetcher).site_options) == {}

@@ -45,6 +45,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "dbx_to_local": ("pydatalake.dbx._convert", "dbx_to_local"),
     "SqlDialect": ("pydatalake.backends.base", "SqlDialect"),
     "MutationNotAllowedError": ("pydatalake.exceptions", "MutationNotAllowedError"),
+    "QueryRefusedError": ("pydatalake.exceptions", "QueryRefusedError"),
     "SensitiveDataAccessError": ("pydatalake.exceptions", "SensitiveDataAccessError"),
 }
 

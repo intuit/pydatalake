@@ -100,15 +100,16 @@ It is called with keyword arguments. `aws_account_id` and `aws_role` may be `Non
 ### Query checks
 
 Functions in `pydatalake._site.query_validators` run on every query, after the built-in
-checks. Raise to refuse the query.
+checks. Raise `QueryRefusedError` (or a subclass) to refuse the query.
 
 ```python
 from pydatalake import _site
+from pydatalake.exceptions import QueryRefusedError
 
 
 def check_access(query, dialect, fetcher):
     if touches_restricted_data(query, dialect):
-        raise PermissionError("This query reads restricted data.")
+        raise QueryRefusedError("This query reads restricted data.")
 
 
 _site.query_validators.append(check_access)
@@ -119,6 +120,43 @@ _site.query_validators.append(check_access)
   `%%pdl_remote_sql`.
 - The checks apply to the library, the `pdl query` command and the notebook magics. They do
   not apply to `read_parquet`, which reads S3 files directly.
+- Any exception refuses the query, but only a `QueryRefusedError` is shown to the user as
+  written. Pass `findings=...` to include details in `pdl query --format json` error output.
+
+### Fetcher options
+
+To let users switch a check on or off per `DataFetcher`, register the option and its default
+in `pydatalake._site.fetcher_options`. `DataFetcher` and `DataModifier` then accept it as a
+keyword argument, and a query check reads it from `fetcher.site_options`.
+
+```python
+_site.fetcher_options["check_access"] = True
+
+
+def check_access(query, dialect, fetcher):
+    if fetcher is not None and not fetcher.site_options["check_access"]:
+        return
+    ...
+```
+
+```python
+DataFetcher(check_access=False)
+```
+
+Register options in `pydatalake_site`, not `pydatalake_site.cli`, so they exist outside the
+CLI too. An option cannot share a name with an existing `DataFetcher` parameter.
+
+### Warnings in the CLI
+
+The CLI silences warnings. To have `pdl query`, `pdl table` and `pdl describe` print a
+warning category, add it to `pydatalake._site.surfaced_warnings`.
+
+```python
+class RestrictedDataWarning(UserWarning): ...
+
+
+_site.surfaced_warnings.append(RestrictedDataWarning)
+```
 
 ### CLI commands
 
