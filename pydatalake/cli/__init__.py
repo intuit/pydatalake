@@ -63,25 +63,30 @@ def main():
         print_info_footer,
         print_status_panel,
     )
+    from pydatalake.cli._internal.update_check import check_for_updates
 
     sync_skills(scope=_auto_scope())
     is_help = _is_help_invocation()
-    _quiet = {"status", "ping", "version", "--version", "-V"}
-    is_status_cmd = len(sys.argv) > 1 and sys.argv[1] in _quiet
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    is_status_cmd = command in {"status", "ping", "version", "--version", "-V"}
 
     if is_help:
         print_status_panel(console, force=True)
         print_info_footer(console)
 
+    def after_command() -> None:
+        if not is_help and not is_status_cmd:
+            print_status_panel(console)
+        if not is_status_cmd and command != "upgrade":
+            check_for_updates(console)
+
     try:
         app()
     except SystemExit:
-        if not is_help and not is_status_cmd:
-            print_status_panel(console)
+        after_command()
         raise
     else:
-        if not is_help and not is_status_cmd:
-            print_status_panel(console)
+        after_command()
 
 
 # Must stay last: the site module may add or replace commands.

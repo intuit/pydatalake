@@ -48,7 +48,6 @@ configuration is owned by `pydatalake login`.
 
 ## Integrations & maintenance
 
-`pydatalake install-mcp` (Claude Cowork MCP server — see Option for MCP install),
 `pydatalake jdbc-setup` (PyCharm/DataGrip datasource),
 `pydatalake install-skills` / `uninstall-skills` (agent skills),
 `pydatalake version`, `pydatalake upgrade`.

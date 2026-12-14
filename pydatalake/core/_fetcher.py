@@ -28,6 +28,7 @@ from pydatalake._constants import (
     DEFAULT_QUERY_CACHE_SECONDS,
     DEFAULT_REGION,
     DEFAULT_WORKGROUP,
+    PACKAGE_NAME,
 )
 from pydatalake._internal.query_tag import tag_query
 from pydatalake.backends._registry import make_backend, supported_backends
@@ -333,7 +334,7 @@ class DataFetcher:
         try:
             from importlib.metadata import version as _pkg_version
 
-            self._version = _pkg_version("pydatalake")
+            self._version = _pkg_version(PACKAGE_NAME)
         except Exception:
             self._version = ""
 

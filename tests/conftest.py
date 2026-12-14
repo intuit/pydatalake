@@ -25,6 +25,12 @@ def _interactive_stdin():
 
 
 @pytest.fixture(autouse=True)
+def _no_update_check(monkeypatch):
+    """Keep the CLI's update check off the network."""
+    monkeypatch.setenv("PYDATALAKE_NO_UPDATE_CHECK", "1")
+
+
+@pytest.fixture(autouse=True)
 def _clean_query_cache():
     """Clear the disk-based query cache before and after each test."""
     from pydatalake.core._cache import cache_clear
@@ -63,7 +69,7 @@ def _no_live_auth():
     target; string-based ``patch("subprocess.run")`` silently fails to
     intercept here, which is the bug this fixture backstops). It is
     deliberately scoped to the auth path; non-auth ``subprocess.run`` callers
-    (``cli.maintenance.upgrade``, ``cli.integrations.mcp``/``jdbc``) are not
+    (``cli.maintenance.upgrade``, ``cli.integrations.jdbc``) are not
     covered here and mock at their own module level:
 
       and IAM ticket.

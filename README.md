@@ -856,8 +856,8 @@ Upgrading:
 pipx upgrade pydatalake
 ```
 
-> **Note:** The CLI checks for updates automatically every 24 hours and will
-> notify you when a newer version is available.
+> **Note:** The CLI checks PyPI for updates once every 24 hours and notifies you when a
+> newer version is available. Set `PYDATALAKE_NO_UPDATE_CHECK=1` to switch this off.
 > If you also have pydatalake in a project virtualenv, the venv version takes
 > precedence when activated.
 

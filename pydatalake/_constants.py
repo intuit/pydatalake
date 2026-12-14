@@ -20,6 +20,9 @@ from pathlib import Path
 
 # Package identity
 PACKAGE_NAME = "pydatalake"
+# PEP 503 simple index that ``pdl upgrade`` and the update check read the latest
+# version from. ``None`` uses PyPI.
+PACKAGE_INDEX_URL: str | None = None
 
 # Links shown in the CLI help footer.
 DOCS_URL = "https://github.com/intuit/pydatalake"
@@ -188,6 +191,14 @@ def _load_team_presets() -> dict[str, TeamPreset]:
 
 
 TEAM_PRESETS: dict[str, TeamPreset] = _load_team_presets()
+
+
+def reload_team_presets() -> None:
+    """Reload :data:`TEAM_PRESETS` in place, after changing the file path or the defaults."""
+    presets = _load_team_presets()
+    TEAM_PRESETS.clear()
+    TEAM_PRESETS.update(presets)
+
 
 # Timezone defaults
 DEFAULT_SOURCE_TIMEZONE = "America/Los_Angeles"

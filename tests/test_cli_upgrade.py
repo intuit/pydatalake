@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import typer
 
+import pydatalake.cli.maintenance.upgrade as upgrade_mod
 from pydatalake._constants import PACKAGE_NAME
 from pydatalake.cli.maintenance.upgrade import (
     _detect_install_method,
@@ -38,7 +39,7 @@ def _mock_dist(editable: bool = False):
 
 def test_detect_editable_install():
     with patch(
-        "pydatalake.cli.maintenance.upgrade._meta.distribution",
+        "pydatalake.cli._internal.update_check._meta.distribution",
         return_value=_mock_dist(editable=True),
     ):
         assert _detect_install_method() == _InstallMethod.editable
@@ -49,7 +50,9 @@ def test_detect_pipx_install():
     pipx_output = f"{pkg_normalized} 0.11.7\n"
 
     with (
-        patch("pydatalake.cli.maintenance.upgrade._meta.distribution", return_value=_mock_dist()),
+        patch(
+            "pydatalake.cli._internal.update_check._meta.distribution", return_value=_mock_dist()
+        ),
         patch(
             "pydatalake.cli.maintenance.upgrade.shutil.which", return_value="/usr/local/bin/pipx"
         ),
@@ -63,7 +66,9 @@ def test_detect_pipx_install():
 
 def test_detect_pip_when_pipx_does_not_manage_package():
     with (
-        patch("pydatalake.cli.maintenance.upgrade._meta.distribution", return_value=_mock_dist()),
+        patch(
+            "pydatalake.cli._internal.update_check._meta.distribution", return_value=_mock_dist()
+        ),
         patch(
             "pydatalake.cli.maintenance.upgrade.shutil.which", return_value="/usr/local/bin/pipx"
         ),
@@ -77,7 +82,9 @@ def test_detect_pip_when_pipx_does_not_manage_package():
 
 def test_detect_pip_when_pipx_not_installed():
     with (
-        patch("pydatalake.cli.maintenance.upgrade._meta.distribution", return_value=_mock_dist()),
+        patch(
+            "pydatalake.cli._internal.update_check._meta.distribution", return_value=_mock_dist()
+        ),
         patch("pydatalake.cli.maintenance.upgrade.shutil.which", return_value=None),
     ):
         assert _detect_install_method() == _InstallMethod.pip
@@ -85,7 +92,9 @@ def test_detect_pip_when_pipx_not_installed():
 
 def test_detect_pip_when_pipx_list_times_out():
     with (
-        patch("pydatalake.cli.maintenance.upgrade._meta.distribution", return_value=_mock_dist()),
+        patch(
+            "pydatalake.cli._internal.update_check._meta.distribution", return_value=_mock_dist()
+        ),
         patch(
             "pydatalake.cli.maintenance.upgrade.shutil.which", return_value="/usr/local/bin/pipx"
         ),
@@ -147,7 +156,7 @@ def test_upgrade_already_up_to_date(capsys):
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="1.0.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
     ):
         upgrade(force=False)
     captured = capsys.readouterr()
@@ -160,7 +169,7 @@ def test_upgrade_force_skips_version_check():
             "pydatalake.cli.maintenance.upgrade._detect_install_method",
             return_value=_InstallMethod.pip,
         ),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version") as mock_fetch,
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version") as mock_fetch,
         patch(
             "pydatalake.cli.maintenance.upgrade.subprocess.run",
             return_value=subprocess.CompletedProcess([], 0),
@@ -171,34 +180,6 @@ def test_upgrade_force_skips_version_check():
         mock_fetch.assert_not_called()
 
 
-def test_upgrade_refreshes_mcp():
-    """A successful upgrade spawns the MCP refresh in a fresh interpreter."""
-    with (
-        patch(
-            "pydatalake.cli.maintenance.upgrade._detect_install_method",
-            return_value=_InstallMethod.pip,
-        ),
-        patch(
-            "pydatalake.cli.maintenance.upgrade._fetch_latest_version",
-            return_value="1.0.0",
-        ),
-        patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade.subprocess.run") as mock_run,
-        patch("pydatalake.cli.maintenance.upgrade.update"),
-    ):
-        mock_run.return_value = subprocess.CompletedProcess([], 0)
-        upgrade(force=False)
-
-        # Three subprocess calls: upgrade, install-skills, refresh-mcp.
-        assert mock_run.call_count == 3
-        assert mock_run.call_args_list[2][0][0] == [
-            sys.executable,
-            "-m",
-            "pydatalake",
-            "refresh-mcp",
-        ]
-
-
 def test_upgrade_runs_pipx_when_detected():
     with (
         patch(
@@ -206,7 +187,7 @@ def test_upgrade_runs_pipx_when_detected():
             return_value=_InstallMethod.pipx,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch("pydatalake.cli.maintenance.upgrade.subprocess.run") as mock_run,
         patch("pydatalake.cli.maintenance.upgrade.update"),
     ):
@@ -225,7 +206,7 @@ def test_upgrade_runs_pip_when_detected():
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch("pydatalake.cli.maintenance.upgrade.subprocess.run") as mock_run,
         patch("pydatalake.cli.maintenance.upgrade.update"),
     ):
@@ -243,7 +224,7 @@ def test_upgrade_fails_with_nonzero_exit():
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch(
             "pydatalake.cli.maintenance.upgrade.subprocess.run",
             return_value=subprocess.CompletedProcess([], 2),
@@ -261,7 +242,7 @@ def test_upgrade_timeout_exits():
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch(
             "pydatalake.cli.maintenance.upgrade.subprocess.run",
             side_effect=subprocess.TimeoutExpired("pip", 120),
@@ -279,15 +260,15 @@ def test_upgrade_success_syncs_skills():
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch("pydatalake.cli.maintenance.upgrade.subprocess.run") as mock_run,
         patch("pydatalake.cli.maintenance.upgrade.update"),
     ):
         mock_run.return_value = subprocess.CompletedProcess([], 0)
         upgrade(force=False)
 
-        # Three subprocess calls: the upgrade itself, then install-skills and refresh-mcp.
-        assert mock_run.call_count == 3
+        # Two subprocess calls: the upgrade itself, then install-skills.
+        assert mock_run.call_count == 2
         second_call = mock_run.call_args_list[1]
         assert "install-skills" in second_call[0][0]
 
@@ -308,7 +289,7 @@ def test_upgrade_skill_sync_failure_is_nonfatal(capsys):
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch("pydatalake.cli.maintenance.upgrade.subprocess.run", side_effect=_side_effect),
         patch("pydatalake.cli.maintenance.upgrade.update"),
     ):
@@ -318,32 +299,6 @@ def test_upgrade_skill_sync_failure_is_nonfatal(capsys):
     assert "skill sync failed" in captured.err.lower() or "Warning" in captured.err
 
 
-def test_upgrade_mcp_refresh_failure_is_nonfatal(capsys):
-    call_count = 0
-
-    def _side_effect(*args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count < 3:  # upgrade + install-skills succeed
-            return subprocess.CompletedProcess([], 0)
-        raise OSError("mcp refresh failed")  # refresh-mcp subprocess blows up
-
-    with (
-        patch(
-            "pydatalake.cli.maintenance.upgrade._detect_install_method",
-            return_value=_InstallMethod.pip,
-        ),
-        patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
-        patch("pydatalake.cli.maintenance.upgrade.subprocess.run", side_effect=_side_effect),
-        patch("pydatalake.cli.maintenance.upgrade.update"),
-    ):
-        # Should NOT raise — a failed MCP refresh must not fail the upgrade.
-        upgrade(force=False)
-    captured = capsys.readouterr()
-    assert "Warning" in captured.err
-
-
 def test_upgrade_clears_cached_update_flag():
     with (
         patch(
@@ -351,7 +306,7 @@ def test_upgrade_clears_cached_update_flag():
             return_value=_InstallMethod.pip,
         ),
         patch("pydatalake.cli.maintenance.upgrade.pkg_version", return_value="0.9.0"),
-        patch("pydatalake.cli.maintenance.upgrade._fetch_latest_version", return_value="1.0.0"),
+        patch("pydatalake.cli.maintenance.upgrade.fetch_latest_version", return_value="1.0.0"),
         patch("pydatalake.cli.maintenance.upgrade.subprocess.run") as mock_run,
         patch("pydatalake.cli.maintenance.upgrade.update") as mock_update,
     ):
@@ -361,3 +316,23 @@ def test_upgrade_clears_cached_update_flag():
         mock_update.assert_called_once_with(
             {"cli": {"is_update_available": False, "latest_version": ""}}
         )
+
+
+def test_upgrade_runs_site_post_upgrade_steps(monkeypatch):
+    monkeypatch.setattr(
+        upgrade_mod,
+        "post_upgrade_steps",
+        [*upgrade_mod.post_upgrade_steps, ("Extra...", "extra-step", "extra failed")],
+    )
+    with (
+        patch.object(upgrade_mod, "_detect_install_method", return_value=_InstallMethod.pip),
+        patch.object(upgrade_mod, "fetch_latest_version", return_value="1.0.0"),
+        patch.object(upgrade_mod, "pkg_version", return_value="0.9.0"),
+        patch.object(upgrade_mod.subprocess, "run") as mock_run,
+        patch.object(upgrade_mod, "update"),
+    ):
+        mock_run.return_value = subprocess.CompletedProcess([], 0)
+        upgrade(force=False)
+
+    subcommands = [call.args[0][-1] for call in mock_run.call_args_list[1:]]
+    assert subcommands == ["install-skills", "extra-step"]

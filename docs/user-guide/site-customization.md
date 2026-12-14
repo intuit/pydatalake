@@ -60,7 +60,37 @@ _constants.DEFAULT_AWS_ACCOUNT_ID = "111122223333"
 _constants.DEFAULT_AWS_ROLE = "acme_analyst"
 ```
 
+`DEFAULT_DATABASE`, `DEFAULT_REGION` and `DEFAULT_BIGQUERY_PROJECT` can be set the same way.
+
 A user's own `~/.pydatalake.toml` and explicit arguments still take precedence.
+
+### Package index
+
+Set the [simple index](https://peps.python.org/pep-0503/) URL of a private package. The
+update check and `pdl upgrade` read the latest version of `PACKAGE_NAME` from it. It must be
+readable without credentials. A package under a name other than `pydatalake` is never looked
+up on PyPI, so without this setting it gets no update notice.
+
+```python
+_constants.PACKAGE_INDEX_URL = "https://pkgs.example.com/simple"
+```
+
+### Upgrade
+
+`pdl upgrade` upgrades only `PACKAGE_NAME`, using the user's pip configuration. To move users
+to a newer pydatalake, raise the minimum version in the site package's dependencies.
+
+To run more commands after a successful upgrade, append to `post_upgrade_steps` in
+`pydatalake_site/cli.py`. Each runs as `pdl <subcommand>` in a fresh interpreter. A step
+added in a release first runs on the upgrade after it.
+
+```python
+from pydatalake.cli.maintenance import upgrade
+
+upgrade.post_upgrade_steps.append(
+    ("Refreshing ACME tools...", "acme-refresh", "refresh failed. Run `pdl acme-refresh`.")
+)
+```
 
 ### Team presets and sensitive UDFs
 
@@ -77,6 +107,13 @@ os.environ.setdefault("PYDATALAKE_SENSITIVE_UDFS", "acme_decrypt")
 
 See [Sensitive data and AI agents](backends.md#sensitive-data-and-ai-agents) for what the
 second one does.
+
+Presets are loaded when `_constants` is first imported, and a preset that leaves out a
+value takes the default from `_constants`. After setting those defaults, reload the presets:
+
+```python
+_constants.reload_team_presets()
+```
 
 ### Credential helper
 
@@ -214,8 +251,8 @@ The source runs at the top level of the cluster's Python session. It must:
 
 ### CLI commands
 
-In `pydatalake_site/cli.py`, register commands on the pydatalake Typer app. A command with
-the name of a built-in one replaces it.
+In `pydatalake_site/cli.py`, register commands on the pydatalake Typer app. A command or
+command group with the name of a built-in command replaces it.
 
 ```python
 import typer

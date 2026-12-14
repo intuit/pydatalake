@@ -52,6 +52,20 @@ captured):
 pydatalake version
 pydatalake --version    # equivalent flag (also -V)
 ```
+
+## `pydatalake upgrade`
+
+Upgrade pydatalake with pip or pipx, whichever installed it, then re-sync the agent skills.
+
+```shell
+pydatalake upgrade          # does nothing when already up to date
+pydatalake upgrade --force  # upgrade without checking the version first
+```
+
+Once a day the CLI checks PyPI for a newer release and shows an "Update available" notice
+until you upgrade. Set `PYDATALAKE_NO_UPDATE_CHECK=1` to switch the check off. It is also
+skipped in CI and for editable installs.
+
 ## `pydatalake login`
 
 Authenticate with Databricks and AWS. Configures both connections in sequence by default:

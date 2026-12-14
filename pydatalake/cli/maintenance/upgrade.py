@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.metadata as _meta
-import json
 import shutil
 import subprocess
 import sys
@@ -15,30 +13,21 @@ from packaging.version import Version
 
 from pydatalake._constants import PACKAGE_NAME
 from pydatalake.cli import app, console
+from pydatalake.cli._internal.update_check import (
+    fetch_latest_version,
+    is_editable_install,
+)
 from pydatalake.dbx._config import update
 
-_PYPI_URL = "https://pypi.org/pypi/{package}/json"
-_PYPI_TIMEOUT_SECONDS = 3
-
-
-def _fetch_latest_version(package: str = PACKAGE_NAME) -> str | None:
-    """Return the latest version of *package* on PyPI, or ``None`` if unknown.
-
-    Network failures, timeouts and malformed payloads all return ``None`` so a
-    version check can never block an upgrade the user explicitly asked for.
-    """
-    import json
-    import urllib.request
-
-    try:
-        with urllib.request.urlopen(
-            _PYPI_URL.format(package=package), timeout=_PYPI_TIMEOUT_SECONDS
-        ) as resp:
-            payload = json.load(resp)
-        version = payload["info"]["version"]
-    except Exception:  # noqa: BLE001 - any failure means "unknown"
-        return None
-    return version if isinstance(version, str) else None
+# Subcommands run after a successful upgrade, as ``(announcement, subcommand,
+# warning if it fails)``. A site module can append its own.
+post_upgrade_steps: list[tuple[str, str, str]] = [
+    (
+        "Syncing agent skills...",
+        "install-skills",
+        "skill sync failed. Run [bold]pydatalake install-skills[/] manually.",
+    ),
+]
 
 
 class _InstallMethod(StrEnum):
@@ -80,14 +69,8 @@ def _run_post_upgrade_step(announce: str, subcommand: str, on_failure: str) -> N
 
 def _detect_install_method() -> _InstallMethod:
     """Detect whether pydatalake was installed via pipx, pip, or as editable."""
-    # 1. Check for editable (development) install via PEP 610 metadata.
-    try:
-        dist = _meta.distribution(PACKAGE_NAME)
-        raw = dist.read_text("direct_url.json")
-        if raw and json.loads(raw).get("dir_info", {}).get("editable", False):
-            return _InstallMethod.editable
-    except Exception:  # noqa: BLE001, S110 - unknown install method falls through to pip
-        pass
+    if is_editable_install():
+        return _InstallMethod.editable
 
     # 2. Check if pipx manages this package.
     pipx_bin = shutil.which("pipx")
@@ -133,7 +116,7 @@ def upgrade(
     if not force:
         try:
             current = pkg_version(PACKAGE_NAME)
-            latest = _fetch_latest_version()
+            latest = fetch_latest_version()
             if latest and Version(latest) <= Version(current):
                 console.print(f"[green]Already up to date[/] (v{current}).")
                 return
@@ -170,19 +153,10 @@ def upgrade(
     # Clear the cached update flag.
     update({"cli": {"is_update_available": False, "latest_version": ""}})
 
-    # Sync agent skills using the newly installed code.
-    _run_post_upgrade_step(
-        "Syncing agent skills...",
-        "install-skills",
-        "skill sync failed. Run [bold]pydatalake install-skills[/] manually.",
-    )
+    for announce, subcommand, on_failure in post_upgrade_steps:
+        _run_post_upgrade_step(announce, subcommand, on_failure)
 
-    # Refresh the MCP server iff the user already has it installed — the copied
-    # server script at ~/.pydatalake/ does not update with the wheel. refresh-mcp
-    # self-gates on mcp_is_installed() and skips venv/pip, so this is a fast no-op
-    # for users without MCP.
-    _run_post_upgrade_step(
-        "Refreshing MCP server...",
-        "refresh-mcp",
-        "MCP refresh failed. Run [bold]pydatalake install-mcp[/] manually.",
-    )
+
+@app.command(name="refresh-mcp", hidden=True)
+def _refresh_mcp() -> None:
+    """Do nothing. Kept for one release: ``upgrade`` in 0.2.0 still calls it."""

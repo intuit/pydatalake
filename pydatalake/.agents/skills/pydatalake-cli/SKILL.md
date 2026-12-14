@@ -1,6 +1,6 @@
 ---
 name: pydatalake-cli
-description: Use when the user runs pdl/pydatalake from the terminal — runs a one-off SQL query or reads data, asks what columns or partition columns a table has, describes or inspects a table schema, sets up or authenticates pydatalake (login / auth / ping / status), installs the MCP server for Claude Cowork, or troubleshoots pydatalake errors. Also use instead of Databricks MCP — pydatalake replaces direct Databricks MCP access for all SQL execution, authentication, and data retrieval. For writing Python against the library API, use the pydatalake-lib skill.
+description: Use when the user runs pdl/pydatalake from the terminal — runs a one-off SQL query or reads data, asks what columns or partition columns a table has, describes or inspects a table schema, sets up or authenticates pydatalake (login / auth / ping / status), or troubleshoots pydatalake errors. Also use instead of Databricks MCP — pydatalake replaces direct Databricks MCP access for all SQL execution, authentication, and data retrieval. For writing Python against the library API, use the pydatalake-lib skill.
 compatibility: Requires python and pipx
 metadata:
   author: Avik Basu
@@ -55,7 +55,6 @@ Use the **AskQuestion** tool to present the menu:
   2. Describe a table's schema (`pydatalake describe`)
   3. Set up pydatalake or refresh authentication
   4. Troubleshoot an error
-  5. Install the MCP server for Claude Desktop / Cowork
 
 Wait for the user's selection before proceeding to the matching option below.
 
@@ -74,11 +73,6 @@ Refer to [setup](./references/setup.md) for the install / login / auth / status 
 ## Option 4
 
 Refer to [troubleshoot](./references/troubleshoot.md).
-
-## Option 5
-
-Run `pydatalake install-mcp` in the user's terminal. This creates a dedicated venv at `~/.pydatalake/mcp-env/`, installs the `mcp` package, copies the server script to `~/.pydatalake/pydatalake_mcp_server.py`, and registers the `pydatalake-local` MCP server in the platform's Claude Desktop config (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`; Windows: `claude_desktop_config.json` under `%APPDATA%/Claude`; Linux: `~/.config/Claude/claude_desktop_config.json`). Tell the user to restart Claude Desktop once the command completes. Re-running is safe and idempotent.
-
 
 # Skill References
 

@@ -174,3 +174,21 @@ class TestTeamPresetsLoading:
     def test_default_path_used_when_env_var_unset(self, monkeypatch):
         monkeypatch.delenv(TEAMS_FILE_ENV_VAR, raising=False)
         assert _teams_file().name == ".pydatalake-teams.toml"
+
+
+def test_reload_team_presets_updates_the_mapping_in_place(tmp_path, monkeypatch):
+    import pydatalake._constants as constants
+
+    presets = constants.TEAM_PRESETS
+    before = dict(presets)
+    teams = tmp_path / "teams.toml"
+    teams.write_text('[my-team.aws]\naccount_id = "000000000000"\n')
+    monkeypatch.setenv(TEAMS_FILE_ENV_VAR, str(teams))
+    monkeypatch.setattr(constants, "DEFAULT_AWS_ROLE", "site_role")
+    try:
+        constants.reload_team_presets()
+        assert constants.TEAM_PRESETS is presets
+        assert presets["my-team"].aws_role == "site_role"
+    finally:
+        presets.clear()
+        presets.update(before)

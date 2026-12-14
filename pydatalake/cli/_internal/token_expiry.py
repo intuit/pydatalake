@@ -91,10 +91,10 @@ def format_expires_in(expiry: datetime | None) -> str | None:
     seconds = (expiry - datetime.now(tz=UTC)).total_seconds()
     if seconds <= 0:
         return None
-    return _humanize(math.ceil(seconds))
+    return humanize(math.ceil(seconds))
 
 
-def _humanize(seconds: int) -> str:
+def humanize(seconds: int) -> str:
     """Render *seconds* as ``"Xh Ym"``, ``"Ym"``, or ``"<1m"``."""
     if seconds < 60:
         return "<1m"
@@ -132,4 +132,4 @@ def format_authed_ago(connection: str) -> str | None:
     seconds = (datetime.now(tz=UTC) - stamp).total_seconds()
     if seconds < 0:
         return None
-    return f"{_humanize(math.ceil(seconds))} ago"
+    return f"{humanize(math.ceil(seconds))} ago"

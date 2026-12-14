@@ -146,3 +146,28 @@ def test_fetcher_rejects_an_unregistered_option():
 
 def test_site_options_default_to_empty_without_init():
     assert dict(_bare(DataFetcher).site_options) == {}
+
+
+def test_a_command_group_replaces_a_command_of_the_same_name():
+    import typer
+    from typer.testing import CliRunner
+
+    app = typer.Typer()
+
+    @app.command()
+    def teams() -> None:
+        typer.echo("built-in")
+
+    @app.command()
+    def other() -> None:
+        typer.echo("other")
+
+    group = typer.Typer()
+
+    @group.callback(invoke_without_command=True)
+    def site_teams() -> None:
+        typer.echo("site")
+
+    app.add_typer(group, name="teams")
+
+    assert CliRunner().invoke(app, ["teams"]).output.strip() == "site"
