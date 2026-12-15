@@ -1,6 +1,6 @@
 [project]
 name = "pydatalake"
-version = "0.3.0"
+version = "0.3.1"
 description = "Write one query, run it anywhere: unified data access across Athena, Databricks, DuckDB and BigQuery"
 authors = [
     {name = "Avik Basu"},

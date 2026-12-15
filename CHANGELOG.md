@@ -9,6 +9,13 @@ Entries after 0.1.0 are generated from pull request titles by
 
 <!-- git-cliff: end of header -->
 
+## 0.3.1 - 2026-12-15
+
+### Added
+
+- Site credential validator and strict default profile ([#31](https://github.com/intuit/pydatalake/pull/31))
+
+
 ## 0.3.0 - 2026-12-14
 
 ### Added
