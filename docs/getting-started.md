@@ -47,11 +47,14 @@ account_id = "000000000000"
 role = "my_analyst_role"
 ```
 
+Either table may also set `access_help`: text shown when a user cannot reach the team's
+Databricks resources, or when the team's AWS sign-in fails.
+
 Then list and use them:
 
 ```shell
-pydatalake teams                 # list presets (reports none if you have no file)
-pydatalake login --team my-team  # apply the preset, then authenticate
+pydatalake presets                 # list presets (reports none if you have no file)
+pydatalake login --preset my-team  # apply the preset, then authenticate
 ```
 
 No presets ship with the package — they bundle workspace hosts, warehouse IDs and AWS accounts,

@@ -15,6 +15,7 @@ connection.
 import shutil
 import subprocess
 import sys
+import textwrap
 import warnings
 from typing import Annotated
 
@@ -22,6 +23,7 @@ import typer
 from rich.prompt import Prompt
 from rich.table import Table
 
+from pydatalake import _constants, _site
 from pydatalake._constants import (
     DEFAULT_AWS_ACCOUNT_ID,
     DEFAULT_AWS_PROFILE,
@@ -133,6 +135,11 @@ def _strip_host_scheme(url: str) -> str:
     return url.replace("https://", "").replace("http://", "").rstrip("/")
 
 
+def _login_preset_command(name: str) -> str:
+    """Return the command that logs in with preset *name*."""
+    return f"pydatalake login --{_constants.PRESET_NAME} {name}"
+
+
 def _print_no_resources_error(
     resource_type: str,
     *,
@@ -159,8 +166,8 @@ def _print_no_resources_error(
     help_text = access_help or (
         "Ask whoever administers your Databricks workspace to grant your\n"
         "account access, then re-run this command.\n\n"
-        "Teams can pre-fill this message for their users by setting\n"
-        "``access_help`` in their team presets file."
+        "This message can be pre-filled by setting\n"
+        "``access_help`` in the presets file."
     )
     indented = help_text.replace("\n", "\n  ")
     console.print(
@@ -168,7 +175,7 @@ def _print_no_resources_error(
         "  This usually means you haven't completed the data access request\n"
         "  for your team.\n\n"
         f"  [bold]Next step:[/]\n  {indented}\n\n"
-        f"  Once you have access, re-run: [dim]pydatalake login --team {team}[/dim]\n"
+        f"  Once you have access, re-run: [dim]{_login_preset_command(team)}[/dim]\n"
     )
     raise typer.Exit(1)
 
@@ -419,9 +426,12 @@ def _select_cluster(
     table.add_column("Name")
     table.add_column("ID")
     table.add_column("State")
+    for header in _site.cluster_columns:
+        table.add_column(header)
 
     for i, c in enumerate(clusters, 1):
-        table.add_row(str(i), c.name, c.cluster_id, _style_state(c.state))
+        extra = [cell(c) for cell in _site.cluster_columns.values()]
+        table.add_row(str(i), c.name, c.cluster_id, _style_state(c.state), *extra)
 
     console.print(table)
 
@@ -666,7 +676,8 @@ def _login_athena(*, allow_skip: bool = False) -> bool:
     saved = get_config_section("athena")
 
     if allow_skip and not saved.get("aws_account_id"):
-        console.print("  [dim]Looks like a 12-digit number, e.g. 000000000000[/dim]")
+        example = DEFAULT_AWS_ACCOUNT_ID or "000000000000"
+        console.print(f"  [dim]Looks like a 12-digit number, e.g. {example}[/dim]")
         account = _prompt("AWS account ID (enter to skip)", default="skip")
         if not account or account.strip().lower() == "skip":
             return False
@@ -843,13 +854,14 @@ def _validate_warehouse_access(preset: TeamPreset, team: str) -> None:
     accessible_ids = {wh.id for wh in warehouses}
     if warehouse_id not in accessible_ids:
         save_status(DATABRICKS, ConnectionStatus.failed)
+        word = _constants.PRESET_NAME
         console.print(
             f"\n[bold red]✗[/] You don't have access to the SQL warehouse for"
-            f" team [bold]{team}[/].\n\n"
-            "  You may have selected the wrong team. View available teams:\n"
-            "  [dim]pydatalake teams[/dim]\n\n"
+            f" {word} [bold]{team}[/].\n\n"
+            f"  You may have selected the wrong {word}. View available {word}s:\n"
+            f"  [dim]pydatalake {word}s[/dim]\n\n"
             "  Then re-run with the correct one:\n"
-            "  [dim]pydatalake login --team <name>[/dim]\n\n"
+            f"  [dim]{_login_preset_command('<name>')}[/dim]\n\n"
             "  Or configure manually with prompts:\n"
             "  [dim]pydatalake login[/dim]\n"
         )
@@ -883,7 +895,7 @@ def _login_team(team: str, *, reset_profile: bool = False) -> None:
     deferred_sql = cfg.pop("databricks_sql", None)
     replace_sections(cfg)
     set_team(team)  # merges into [cli], preserving update-check/connection keys
-    console.print(f"[green]✓[/] Config saved for team [bold]{team}[/bold]")
+    console.print(f"[green]✓[/] Config saved for {_constants.PRESET_NAME} [bold]{team}[/bold]")
 
     # 2. Athena auth (skipped for Databricks-only teams)
     if preset.has_aws:
@@ -896,14 +908,17 @@ def _login_team(team: str, *, reset_profile: bool = False) -> None:
             mark_authenticated(ATHENA)
         except (AuthenticationError, BinaryNotFoundError, subprocess.CalledProcessError) as exc:
             maybe_print_exception()
+            help_text = preset.aws_access_help
+            hint = textwrap.indent(help_text.strip(), "  ") + "\n" if help_text else ""
             console.print(
                 f"[bold yellow]⚠[/] AWS authentication failed: {format_error(exc)}\n"
+                f"{hint}"
                 "  Continuing with Databricks.\n"
                 "  Fix later with: [dim]pydatalake login --connection aws[/dim]\n"
             )
             save_status(ATHENA, ConnectionStatus.failed)
     else:
-        console.print("\n[dim]Skipping AWS — team is Databricks-only[/dim]")
+        console.print(f"\n[dim]Skipping AWS — {_constants.PRESET_NAME} is Databricks-only[/dim]")
         save_status(ATHENA, ConnectionStatus.not_configured)
         # Clear any stale [athena] section from a prior login. Reload fresh —
         # replace_sections()/set_team() above already wrote to disk.
@@ -919,10 +934,10 @@ def _login_team(team: str, *, reset_profile: bool = False) -> None:
         if reset_profile:
             _reset_profile_host(preset.profile, preset.host)
         if not _is_interactive():
-            _print_non_interactive_skip(f"pydatalake login --team {team}")
+            _print_non_interactive_skip(_login_preset_command(team))
         else:
             databricks_bin = require_databricks_cli()
-            rerun_cmd = f"pydatalake login --team {team}"
+            rerun_cmd = _login_preset_command(team)
             if not reset_profile:
                 _require_profile_host(preset.profile, preset.host, rerun_cmd)
             cmd = [
@@ -1012,7 +1027,10 @@ def _resolve_login_connection(
 def login(
     host: Annotated[str | None, typer.Option(help="Databricks workspace URL")] = None,
     profile: Annotated[str | None, typer.Option(help="Databricks config profile")] = None,
-    team: Annotated[str | None, typer.Option(help="Team preset (skips all prompts)")] = None,
+    team: Annotated[
+        str | None,
+        typer.Option("--preset", "--team", help="Preset to apply (skips all prompts)"),
+    ] = None,
     connection: Annotated[
         str | None,
         typer.Option(
@@ -1041,21 +1059,21 @@ def login(
     ] = False,
 ) -> None:
     """Authenticate with Databricks and AWS."""
-    # --auto is Databricks-only and cannot combine with --team.
+    # --auto is Databricks-only and cannot combine with a preset.
     if auto and team:
         console.print(
-            "[bold red]Error:[/] --auto cannot be combined with --team.\n"
+            f"[bold red]Error:[/] --auto cannot be combined with --{_constants.PRESET_NAME}.\n"
             "Use [bold]--connection databricks --auto[/bold]."
         )
         raise typer.Exit(1)
 
-    # --team: use predefined team preset (no prompts)
+    # --preset: use a predefined preset (no prompts)
     if team:
         if team not in TEAM_PRESETS:
             available = ", ".join(sorted(TEAM_PRESETS.keys()))
             console.print(
-                f"[bold red]Error:[/] Unknown team [bold]{team}[/bold].\n"
-                f"Available teams: {available}"
+                f"[bold red]Error:[/] Unknown {_constants.PRESET_NAME} [bold]{team}[/bold].\n"
+                f"Available {_constants.PRESET_NAME}s: {available}"
             )
             raise typer.Exit(1)
         _login_team(team, reset_profile=reset_profile)

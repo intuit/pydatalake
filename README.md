@@ -66,8 +66,8 @@ role = "my_analyst_role"
 ```
 
 ```shell
-pydatalake teams                 # list the presets you have defined
-pydatalake login --team my-team  # apply one, no prompts
+pydatalake presets                 # list the presets you have defined
+pydatalake login --preset my-team  # apply one, no prompts
 ```
 
 
@@ -550,7 +550,7 @@ Authenticate with Databricks and AWS (both configured in one go by default):
 
 ```shell
 pydatalake login                              # guided setup — configures both connections
-pydatalake login --team <name>                # preset config + full auth (no prompts)
+pydatalake login --preset <name>              # preset config + full auth (no prompts)
 pydatalake login --connection databricks      # configure Databricks only
 pydatalake login --auto                       # agents / headless — implies databricks, no prompts, in-context OAuth
 pydatalake login --connection aws             # configure AWS only
@@ -558,15 +558,15 @@ pydatalake login --host <url>                 # skip prompts, go straight to Dat
 pydatalake login --profile <name>             # skip prompts, go straight to Databricks
 ```
 
-`--auto` (Databricks only) skips all prompts and auto-selects the best cluster and SQL warehouse. It implies `--connection databricks`, so `pydatalake login --auto` is enough — no need to pass the connection explicitly. In a headless shell (AI agent / IDE) it uses the in-context OAuth flow instead of exiting, so agents can authenticate without a terminal. It cannot be combined with `--team` or `--connection aws`.
+`--auto` (Databricks only) skips all prompts and auto-selects the best cluster and SQL warehouse. It implies `--connection databricks`, so `pydatalake login --auto` is enough — no need to pass the connection explicitly. In a headless shell (AI agent / IDE) it uses the in-context OAuth flow instead of exiting, so agents can authenticate without a terminal. It cannot be combined with `--preset` or `--connection aws`.
 
-Without `--host` or `--team`, `login` resolves the Databricks workspace from the saved
+Without `--host` or `--preset`, `login` resolves the Databricks workspace from the saved
 `[databricks]` config and prompts if there is none — it never assumes a workspace. Use
 `pydatalake auth` to refresh the currently-saved workspace in place.
 
 `--reset-profile` repoints the Databricks profile's `host` in `~/.databrickscfg` (or the file named by `DATABRICKS_CONFIG_FILE`). It is applied before authentication on every path, so it takes effect even when the token is still valid and no browser login is needed. Use it when `login` or `auth` reports that the profile points at a different workspace — the Databricks CLI refuses to authenticate while the profile's saved host and the requested host disagree, which is what a workspace URL change causes. Other keys in the profile are preserved and a backup is written to `~/.databrickscfg.bak`.
 
-Run `pydatalake teams` to see all available team presets.
+Run `pydatalake presets` to see all available presets.
 
 ### `pydatalake config`
 

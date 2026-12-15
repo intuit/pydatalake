@@ -1,15 +1,16 @@
-"""CLI command to list available team presets."""
+"""CLI command to list available login presets."""
 
 from rich.table import Table
 
+from pydatalake import _constants
 from pydatalake._constants import TEAM_PRESETS, TEAMS_FILE_ENV_VAR, _teams_file
 from pydatalake.cli import app, console
 
 _EMPTY_HELP = """\
-No team presets are defined.
+No presets are defined.
 
 A preset bundles one team's Databricks workspace and AWS account so members can
-run [bold]pydatalake login --team <name>[/bold] with no prompts. None ship with
+run [bold]pydatalake login --{word} <name>[/bold] with no prompts. None ship with
 pydatalake, since those values are specific to your deployment.
 
 Create [bold]{path}[/bold] (or point [bold]{env_var}[/bold] at a shared copy):
@@ -28,11 +29,13 @@ Databricks-only team. Without a preset, plain [bold]pydatalake login[/bold]
 configures the same things interactively."""
 
 
-@app.command(rich_help_panel="Auth & Setup")
-def teams() -> None:
-    """List available team presets for use with ``pydatalake login --team``."""
+@app.command(name="presets", rich_help_panel="Auth & Setup")
+def presets() -> None:
+    """List available presets for use with ``pydatalake login --preset``. (alias: teams)"""
+    word = _constants.PRESET_NAME
     if not TEAM_PRESETS:
-        console.print(f"\n{_EMPTY_HELP.format(path=_teams_file(), env_var=TEAMS_FILE_ENV_VAR)}\n")
+        help_text = _EMPTY_HELP.format(path=_teams_file(), env_var=TEAMS_FILE_ENV_VAR, word=word)
+        console.print(f"\n{help_text}\n")
         return
 
     table = Table(show_header=False, box=None, padding=(0, 2))
@@ -50,6 +53,12 @@ def teams() -> None:
             details = "not configured"
         table.add_row(name, details)
 
-    console.print(f"\n[bold]Available teams[/]  [dim]({_teams_file()})[/dim]\n")
+    console.print(f"\n[bold]Available {word}s[/]  [dim]({_teams_file()})[/dim]\n")
     console.print(table)
-    console.print("\n[dim]Use:[/dim] pydatalake login --team [bold cyan]<name>[/bold cyan]\n")
+    console.print(f"\n[dim]Use:[/dim] pydatalake login --{word} [bold cyan]<name>[/bold cyan]\n")
+
+
+@app.command(name="teams", hidden=True)
+def teams() -> None:
+    """Alias for presets."""
+    presets()

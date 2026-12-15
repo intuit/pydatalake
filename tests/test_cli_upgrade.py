@@ -322,7 +322,7 @@ def test_upgrade_runs_site_post_upgrade_steps(monkeypatch):
     monkeypatch.setattr(
         upgrade_mod,
         "post_upgrade_steps",
-        [*upgrade_mod.post_upgrade_steps, ("Extra...", "extra-step", "extra failed")],
+        [*upgrade_mod.post_upgrade_steps, ("Extra...", "extra-step", "extra failed", 120)],
     )
     with (
         patch.object(upgrade_mod, "_detect_install_method", return_value=_InstallMethod.pip),
@@ -336,3 +336,5 @@ def test_upgrade_runs_site_post_upgrade_steps(monkeypatch):
 
     subcommands = [call.args[0][-1] for call in mock_run.call_args_list[1:]]
     assert subcommands == ["install-skills", "extra-step"]
+    # The built-in step keeps the default; a fourth item sets the step's own timeout.
+    assert [call.kwargs["timeout"] for call in mock_run.call_args_list[1:]] == [30, 120]

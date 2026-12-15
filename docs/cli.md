@@ -77,22 +77,23 @@ pydatalake login --auto                       # agents / headless — implies da
 pydatalake login --connection aws             # configure AWS only
 pydatalake login --host <url>                 # skip prompts, go straight to Databricks
 pydatalake login --profile <name>             # skip prompts, go straight to Databricks
-pydatalake login --team my-team               # preset config + full auth (no prompts)
+pydatalake login --preset my-team             # preset config + full auth (no prompts)
 pydatalake login --reset-profile              # after a workspace URL change
 ```
 
 If a connection tool is missing (e.g., no `databricks` CLI, or no usable AWS credentials), the
 setup gracefully skips that connection with a warning and continues with the other.
 
-**Team preset** (`--team`): applies a preset from your own team presets file and runs Databricks
-OAuth, skipping the workspace URL prompt. Presets that omit `http_path` still prompt for cluster
+**Preset** (`--preset`, also accepted as `--team`): applies a preset from your own presets file
+and runs Databricks OAuth, skipping the workspace URL prompt. Presets that omit `http_path`
+still prompt for cluster
 and warehouse after OAuth. When a preset includes a pre-configured warehouse, login verifies that
 you can access it — if not, it exits with an error and does not save the warehouse config. If such
 a preset does not also pin a `cluster_id`, login auto-selects one after OAuth (a running cluster if
-available, otherwise the first accessible) so remote execution works. Use `pydatalake teams` to see
+available, otherwise the first accessible) so remote execution works. Use `pydatalake presets` to see
 the presets you have defined.
 
-**Auto mode** (`--auto`, Databricks only): skips every prompt and auto-selects the best cluster and SQL warehouse (a running one if available, otherwise the first accessible). It implies `--connection databricks`, so `pydatalake login --auto` is sufficient on its own. In a headless shell (AI agent or IDE) it uses the in-context OAuth flow — printing a clickable link — instead of exiting, so agents can authenticate without an interactive terminal; in an interactive shell it still wraps `databricks auth login`. It cannot be combined with `--team` or `--connection aws`, and it exits with an error if no SQL warehouse is accessible.
+**Auto mode** (`--auto`, Databricks only): skips every prompt and auto-selects the best cluster and SQL warehouse (a running one if available, otherwise the first accessible). It implies `--connection databricks`, so `pydatalake login --auto` is sufficient on its own. In a headless shell (AI agent or IDE) it uses the in-context OAuth flow — printing a clickable link — instead of exiting, so agents can authenticate without an interactive terminal; in an interactive shell it still wraps `databricks auth login`. It cannot be combined with `--preset` or `--connection aws`, and it exits with an error if no SQL warehouse is accessible.
 
 **Stale profile** (`--reset-profile`): the Databricks CLI refuses to log in when the profile named in `~/.databrickscfg` — or the file named by `DATABRICKS_CONFIG_FILE`, which takes precedence — records a *different* host than the one being requested. That is what happens when a workspace URL changes. `login` and `auth` detect this and print both hosts plus the fix instead of the CLI's bare conflict error. Re-run with `--reset-profile` to repoint the profile's `host` in place — applied before authentication on every path, so it takes effect even when no browser login is needed; the other keys (`account_id`, `workspace_id`, `auth_type`) are preserved and a backup is written to `~/.databrickscfg.bak`. When the profile is absent or the file is unreadable, the check is skipped and login proceeds as normal.
 
@@ -100,12 +101,12 @@ the presets you have defined.
 
 **Athena flow**: prompts for AWS account ID, role, and workgroup, then verifies that usable AWS credentials are available through the standard boto3 chain — an AWS profile, SSO (`aws sso login --profile <name>`), environment variables, or an instance role. Settings saved under `[athena]` in `~/.pydatalake.toml`.
 
-## `pydatalake teams`
+## `pydatalake presets`
 
-List the team presets you have defined and their configured backends:
+List the presets you have defined and their configured backends (`pydatalake teams` is an alias):
 
 ```shell
-pydatalake teams
+pydatalake presets
 ```
 
 Presets are **user-supplied** — none ship with the package. Write them to
@@ -123,7 +124,10 @@ account_id = "000000000000"
 role = "my_analyst_role"
 ```
 
-With no presets file, `pydatalake teams` reports none. Use `pydatalake login --team <name>` to
+Either table may also set `access_help`: text shown when a user cannot reach the team's
+Databricks resources, or when the team's AWS sign-in fails.
+
+With no presets file, `pydatalake presets` reports none. Use `pydatalake login --preset <name>` to
 authenticate with a preset.
 
 ## `pydatalake auth`

@@ -47,6 +47,10 @@ cluster_query_builders: list[Callable[[str, int], str | None]] = []
 # cluster, for example to call ``executor.ensure_context_setup(...)``.
 cluster_query_preparers: list[Callable[[str, DatabricksSQLExecutor], None]] = []
 
+# Extra columns for the cluster table in ``pydatalake login``: header -> function
+# returning the cell text (Rich markup) for a cluster. Shown after the built-in columns.
+cluster_columns: dict[str, Callable[[ClusterInfo], str]] = {}
+
 # Ranks Databricks clusters: lower is preferred, and a cluster is never swapped
 # for one with a higher rank. ``None`` ranks all clusters equally.
 cluster_rank: Callable[[ClusterInfo], int] | None = None

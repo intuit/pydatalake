@@ -14,7 +14,7 @@ All commands are available via the `pydatalake` entry point after installation.
 | `pydatalake jdbc-setup` | Generate a PyCharm/DataGrip `dataSources.xml` entry for Athena (with `AwsDataCatalog` default catalog) | `pydatalake jdbc-setup` |
 | `pydatalake to-dbx` | Convert local script (`# %%` cells) to Databricks notebook format | `pydatalake to-dbx script.py -o notebook.py` |
 | `pydatalake to-local` | Convert Databricks notebook to local script format | `pydatalake to-local notebook.py -o script.py` |
-| `pydatalake teams` | List your own team presets from `~/.pydatalake-teams.toml` | `pydatalake teams` |
+| `pydatalake presets` | List your own presets from `~/.pydatalake-teams.toml` | `pydatalake presets` |
 | `pydatalake status` | Report connection state per backend (cached, or checked now with `--live`) | `pydatalake status --format json` |
 | `pydatalake install-skills` | Install AI agent skills for Claude Code and Cursor | `pydatalake install-skills --claude --scope project` |
 | `pydatalake toggle-on` | Alias for `install-skills` | `pydatalake toggle-on --claude` |

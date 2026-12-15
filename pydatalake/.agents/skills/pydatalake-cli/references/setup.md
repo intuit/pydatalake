@@ -35,7 +35,7 @@ On macOS, a user who wants to see this all the time can run `pydatalake install-
 ```shell
 pydatalake login                          # guided setup
 pydatalake login --connection databricks  # or aws
-pydatalake login --team <name>            # team preset, no prompts (see `pydatalake teams`)
+pydatalake login --preset <name>          # preset, no prompts (see `pydatalake presets`)
 ```
 
 **Headless Databricks-only — the agent may run it directly:**

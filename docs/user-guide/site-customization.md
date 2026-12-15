@@ -92,6 +92,8 @@ upgrade.post_upgrade_steps.append(
 )
 ```
 
+A step is stopped after 30 seconds. To allow more, add the number of seconds as a fourth item.
+
 ### Team presets and sensitive UDFs
 
 Both are read from environment variables, so set a default before importing anything else
@@ -247,6 +249,13 @@ one with a higher rank. `cluster` has `cluster_id`, `name`, `state` and `data_se
 _site.cluster_rank = lambda cluster: 0 if cluster.data_security_mode == "USER_ISOLATION" else 1
 ```
 
+To add a column to the cluster table shown at login, map its header to a function that
+returns the cell text (Rich markup):
+
+```python
+_site.cluster_columns["Access mode"] = lambda cluster: cluster.data_security_mode or "-"
+```
+
 ### Cluster query code
 
 Functions in `pydatalake._site.cluster_query_builders` replace the code that runs a query on
@@ -333,6 +342,15 @@ Two messages can be reworded for your deployment:
 _constants.GOOGLE_AUTH_HELP = "Run `acme-google login` to sign in."
 # Shown when S3 refuses the DuckDB backend's direct read of a catalog table.
 _constants.DIRECT_S3_DENIED_MESSAGE = "Access denied. Use backend='athena' for lake tables."
+```
+
+CLI messages call a login preset a "preset" and point at `login --preset` and `pdl presets`.
+If your users know presets by another name, set it. `--team` and `pdl teams` are always
+accepted, so `"team"` is the other value that makes sense. `pdl --help` still lists
+`presets` and hides `teams`; register your own `teams` command to list it.
+
+```python
+_constants.PRESET_NAME = "team"
 ```
 
 "Install this extra" hints name `PACKAGE_NAME`, so the package must offer the same extras

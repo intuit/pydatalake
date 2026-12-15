@@ -33,6 +33,10 @@ DIRECT_S3_DENIED_MESSAGE = (
 # Appended to every ``GoogleAuthError``, e.g. the command that signs the user in.
 GOOGLE_AUTH_HELP = ""
 
+# What CLI messages call a login preset, and so the flag and command they name:
+# ``login --preset`` and ``presets``. Both ``--preset`` and ``--team`` are accepted.
+PRESET_NAME = "preset"
+
 # Links shown in the CLI help footer.
 DOCS_URL = "https://github.com/intuit/pydatalake"
 SUPPORT_URL = "https://github.com/intuit/pydatalake/issues"
@@ -93,6 +97,8 @@ class TeamPreset:
     aws_profile: str | None = None
     workgroup: str | None = None
     data_source: str | None = None  # None → falls back to DEFAULT_DATA_SOURCE
+    # Help text shown when the team's AWS authentication fails
+    aws_access_help: str | None = None
 
     @property
     def has_databricks(self) -> bool:
@@ -187,6 +193,7 @@ def _load_team_presets() -> dict[str, TeamPreset]:
                 "aws_profile": aws.get("profile", DEFAULT_AWS_PROFILE),
                 "workgroup": aws.get("workgroup", DEFAULT_WORKGROUP),
                 "data_source": aws.get("data_source"),  # None → DEFAULT_DATA_SOURCE
+                "aws_access_help": aws.get("access_help"),
             }
         else:
             aws_kw = {}

@@ -17,6 +17,7 @@ from typing import Annotated
 
 import typer
 
+from pydatalake import _constants
 from pydatalake._constants import (
     DEFAULT_AWS_PROFILE,
     DEFAULT_DATA_SOURCE,
@@ -59,9 +60,10 @@ def _resolve_athena_settings() -> tuple[dict[str, str], str, str, str, str]:
     """
     cfg = get_athena_config()
     if not cfg:
+        word = _constants.PRESET_NAME
         console.print(
             "[bold red]Error:[/] No [athena] section in ~/.pydatalake.toml.\n"
-            "Run: [bold]pydatalake login --team <team>[/bold]"
+            f"Run: [bold]pydatalake login --{word} <{word}>[/bold]"
         )
         raise typer.Exit(1)
 

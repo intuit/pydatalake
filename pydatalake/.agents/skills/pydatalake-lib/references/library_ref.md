@@ -278,11 +278,11 @@ from pydatalake.dbx._config import get_team, set_team
 
 team = (
     get_team()
-)  # -> str | None — team name saved during last `login --team`, or None if manual
+)  # -> str | None — team name saved during last `login --preset`, or None if manual
 set_team("cg-analytics")  # persist a team name
 set_team(None)  # clear it (marks config as manually set)
 ```
 
-The `team` key is stored under the `[cli]` section in `~/.pydatalake.toml`. It is written automatically by `pydatalake login --team <name>` and cleared by `pydatalake login` (manual flow). Use `get_team()` to check whether the current config originated from a team preset.
+The `team` key is stored under the `[cli]` section in `~/.pydatalake.toml`. It is written automatically by `pydatalake login --preset <name>` and cleared by `pydatalake login` (manual flow). Use `get_team()` to check whether the current config originated from a team preset.
 
 For one-off CLI commands, use the **pydatalake-plugin** (`/query`, `/describe`, `/discover`, `/doctor`).

@@ -20,8 +20,9 @@ from pydatalake.cli._internal.update_check import (
 from pydatalake.dbx._config import update
 
 # Subcommands run after a successful upgrade, as ``(announcement, subcommand,
-# warning if it fails)``. A site module can append its own.
-post_upgrade_steps: list[tuple[str, str, str]] = [
+# warning if it fails)``, with an optional timeout in seconds as a fourth item.
+# A site module can append its own.
+post_upgrade_steps: list[tuple[str, str, str] | tuple[str, str, str, float]] = [
     (
         "Syncing agent skills...",
         "install-skills",
@@ -36,7 +37,9 @@ class _InstallMethod(StrEnum):
     editable = "editable"
 
 
-def _run_post_upgrade_step(announce: str, subcommand: str, on_failure: str) -> None:
+def _run_post_upgrade_step(
+    announce: str, subcommand: str, on_failure: str, timeout: float = 30
+) -> None:
     """Run a post-upgrade ``pydatalake`` subcommand in a fresh interpreter.
 
     The subcommand must execute the *just-installed* wheel: a fresh interpreter
@@ -53,6 +56,8 @@ def _run_post_upgrade_step(announce: str, subcommand: str, on_failure: str) -> N
     on_failure
         Warning shown if the step fails, e.g.
         ``"skill sync failed. Run [bold]pydatalake install-skills[/] manually."``.
+    timeout
+        Seconds the step may run.
     """
     console.print(f"[bold blue]{announce}[/]")
     try:
@@ -60,7 +65,7 @@ def _run_post_upgrade_step(announce: str, subcommand: str, on_failure: str) -> N
         # rather than passing silently — otherwise the warning below never prints.
         subprocess.run(
             [sys.executable, "-m", "pydatalake", subcommand],
-            timeout=30,
+            timeout=timeout,
             check=True,
         )
     except Exception:  # noqa: BLE001
@@ -153,8 +158,8 @@ def upgrade(
     # Clear the cached update flag.
     update({"cli": {"is_update_available": False, "latest_version": ""}})
 
-    for announce, subcommand, on_failure in post_upgrade_steps:
-        _run_post_upgrade_step(announce, subcommand, on_failure)
+    for step in post_upgrade_steps:
+        _run_post_upgrade_step(*step)
 
 
 @app.command(name="refresh-mcp", hidden=True)

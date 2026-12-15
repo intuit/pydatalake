@@ -1,16 +1,20 @@
 """Tests for pydatalake CLI commands."""
 
+import dataclasses
 import subprocess
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
 import pytest
 import typer
+from typer.testing import CliRunner
 
+from pydatalake import _constants, _site
 from pydatalake._constants import (
     TEAM_PRESETS,
     TeamPreset,
 )
+from pydatalake.cli import app
 from pydatalake.cli._internal.connection_status import (
     ATHENA,
     DATABRICKS,
@@ -29,6 +33,8 @@ from pydatalake.cli.auth.login import (
 )
 from pydatalake.dbx._config import _migrate_legacy_keys
 from pydatalake.dbx._config import get as _dbx_cfg_get
+from pydatalake.dbx._warehouse import WarehouseInfo
+from pydatalake.exceptions import AuthenticationError
 
 # ---------------------------------------------------------------------------
 # Test team presets
@@ -222,6 +228,40 @@ def test_select_cluster_auto_selects_single():
 
     mock_update.assert_called_once_with({"databricks": {"cluster_id": "0101-single-abc"}})
     mock_prompt.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _select_cluster: a site module can add columns to the cluster table
+# ---------------------------------------------------------------------------
+
+
+def test_select_cluster_shows_site_columns(capsys, monkeypatch):
+    clusters = []
+    for name, mode in (("alpha", "USER_ISOLATION"), ("beta", None)):
+        cluster = MagicMock()
+        cluster.cluster_name = name
+        cluster.cluster_id = f"id-{name}"
+        cluster.state.value = "RUNNING"
+        cluster.cluster_source.value = "UI"
+        cluster.data_security_mode = MagicMock(value=mode) if mode else None
+        clusters.append(cluster)
+    mock_sdk = MagicMock()
+    mock_sdk.WorkspaceClient.return_value.clusters.list.return_value = clusters
+    monkeypatch.setattr(
+        _site, "cluster_columns", {"Access mode": lambda c: c.data_security_mode or "none"}
+    )
+
+    with (
+        patch("pydatalake.cli.auth.login.update_config", return_value={}),
+        patch("pydatalake.cli.auth.login._prompt", return_value="1"),
+        patch.dict("sys.modules", {"databricks": MagicMock(), "databricks.sdk": mock_sdk}),
+    ):
+        _select_cluster("https://myorg.databricks.com", "DEFAULT")
+
+    shown = capsys.readouterr().err
+    assert "Access mode" in shown
+    assert "USER_ISOLATION" in shown
+    assert "none" in shown
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +470,7 @@ def test_no_resources_error_with_access_help(capsys):
     captured = capsys.readouterr()
     assert "No SQL warehouses are accessible" in captured.err
     assert "Custom: ask your admin." in captured.err
-    assert "pydatalake login --team dbx-only-team" in captured.err
+    assert "pydatalake login --preset dbx-only-team" in captured.err
 
 
 def test_no_resources_error_default_fallback(capsys):
@@ -440,7 +480,7 @@ def test_no_resources_error_default_fallback(capsys):
     captured = capsys.readouterr()
     assert "No SQL warehouses are accessible" in captured.err
     assert "Ask whoever administers your Databricks workspace" in captured.err
-    assert "pydatalake login --team dbx-only-team" in captured.err
+    assert "pydatalake login --preset dbx-only-team" in captured.err
 
 
 def test_no_resources_error_without_team(capsys):
@@ -866,6 +906,32 @@ def test_login_team_writes_config_and_runs_auth():
     )
 
 
+def test_login_team_aws_failure_shows_the_teams_help(capsys):
+    preset = dataclasses.replace(
+        TEAM_PRESETS["full-team"], aws_access_help="Ask for the role in\n#acme-data."
+    )
+    with (
+        patch.dict(TEAM_PRESETS, {"full-team": preset}),
+        patch("shutil.which", return_value="/usr/local/bin/databricks"),
+        patch(
+            "pydatalake.cli.auth.login.subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0),
+        ),
+        patch("pydatalake.auth.validate_credentials", side_effect=AuthenticationError("denied")),
+        patch("pydatalake.cli.auth.login.replace_sections"),
+        patch("pydatalake.cli.auth.login.set_team"),
+        patch("pydatalake.cli.auth.login.update_config"),
+        patch("pydatalake.cli.auth.login.save_status"),
+        patch("pydatalake.cli.auth.login._validate_warehouse_access"),
+        patch("pydatalake.cli.auth.login._select_cluster"),
+        patch("pydatalake.cli.auth.login._print_config"),
+    ):
+        _login_team("full-team")
+
+    shown = capsys.readouterr().err
+    assert "denied\n  Ask for the role in\n  #acme-data.\n  Continuing with Databricks." in shown
+
+
 def test_login_team_switch_drops_prior_team_keys(tmp_path, monkeypatch):
     """Switching teams clears a prior team's stale keys (data_source, cluster_id).
 
@@ -1029,7 +1095,7 @@ def test_login_team_invalid_name_exits(capsys):
         login(host=None, profile=None, team="nonexistent")
     assert exc.value.exit_code == 1
     captured = capsys.readouterr()
-    assert "Unknown team" in captured.err
+    assert "Unknown preset" in captured.err
     assert "full-team" in captured.err
     assert "dbx-only-team" in captured.err
 
@@ -1159,7 +1225,7 @@ def test_validate_warehouse_access_denied(capsys):
     captured = capsys.readouterr()
     assert "don't have access" in captured.err
     assert "test-team" in captured.err
-    assert "pydatalake teams" in captured.err
+    assert "pydatalake presets" in captured.err
     assert "pydatalake login" in captured.err
 
 
@@ -1274,7 +1340,7 @@ def test_login_team_non_interactive_skips_databricks(capsys):
     mock_validate.assert_called_once()
     captured = capsys.readouterr()
     assert "Non-interactive shell detected" in captured.err
-    assert "pydatalake login --team full-team" in captured.err
+    assert "pydatalake login --preset full-team" in captured.err
 
 
 def test_login_databricks_non_interactive_exits(capsys):
@@ -2062,7 +2128,7 @@ def test_login_auto_with_team_exits(capsys):
         login(host=None, profile=None, team="full-team", auto=True)
     assert exc.value.exit_code == 1
     captured = capsys.readouterr()
-    assert "--auto cannot be combined with --team" in captured.err
+    assert "--auto cannot be combined with --preset" in captured.err
 
 
 # ---------------------------------------------------------------------------
@@ -2251,3 +2317,54 @@ def test_login_reset_profile_applies_on_headless_path():
     mocks["rewrite"].assert_called_once_with(ALT_PROFILE, ALT_HOST)
     mocks["incontext"].assert_called_once()
     mocks["oauth"].assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# presets: --preset / presets, with --team / teams still accepted
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("flag", ["--preset", "--team"])
+def test_login_accepts_preset_and_team(flag):
+    with patch("pydatalake.cli.auth.login._login_team") as mock_login_team:
+        result = CliRunner().invoke(app, ["login", flag, "full-team"])
+
+    assert result.exit_code == 0
+    mock_login_team.assert_called_once_with("full-team", reset_profile=False)
+
+
+@pytest.mark.parametrize("command", ["presets", "teams"])
+def test_presets_and_its_teams_alias_list_presets(command):
+    result = CliRunner().invoke(app, [command])
+
+    assert result.exit_code == 0
+    assert "Available presets" in result.output
+    assert "pydatalake login --preset" in result.output
+
+
+def test_messages_use_the_site_name_for_presets(capsys, monkeypatch):
+    monkeypatch.setattr(_constants, "PRESET_NAME", "team")
+    with pytest.raises(typer.Exit):
+        login(team="nope")
+    shown = capsys.readouterr().err
+    assert "Unknown team" in shown
+    assert "Available teams" in shown
+
+    preset = TeamPreset(
+        host="https://h",
+        profile="p",
+        server_hostname="h",
+        http_path="/sql/1.0/warehouses/wh",
+    )
+    with (
+        patch("pydatalake.cli.auth.login.save_status"),
+        patch(
+            "pydatalake.cli.auth.login._fetch_warehouses",
+            return_value=[WarehouseInfo(id="other", name="other", state="RUNNING")],
+        ),
+        pytest.raises(typer.Exit),
+    ):
+        _validate_warehouse_access(preset, "full-team")
+    shown = capsys.readouterr().err
+    assert "pydatalake teams" in shown
+    assert "pydatalake login --team <name>" in shown
