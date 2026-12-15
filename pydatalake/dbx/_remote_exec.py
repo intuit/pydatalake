@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from pydatalake._lazy import install_extras_hint
 from pydatalake.dbx._cluster import (
     pick_running_alternative,
     to_cluster_info,
@@ -50,7 +51,7 @@ def _build_workspace_client(
     except ImportError:
         raise ImportError(
             "databricks-sdk is required for remote execution. "
-            "Install it with: pip install 'pydatalake[databricks]'"
+            + install_extras_hint("dbx", "local")
         ) from None
     kwargs: dict = {}
     if host:

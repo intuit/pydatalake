@@ -24,7 +24,7 @@ import importlib
 import types
 from typing import Any
 
-_WHEEL_NAME = "pydatalake"
+from pydatalake import _constants
 
 
 class _LazyModule:
@@ -117,5 +117,5 @@ def lazy_import(module_name: str, attr: str | None = None) -> Any:
 
 def install_extras_hint(*extras: str) -> str:
     """Return a multiline pip install hint for one or more extras."""
-    commands = [f'  pip install "{_WHEEL_NAME}[{extra}]"' for extra in extras]
+    commands = [f'  pip install "{_constants.PACKAGE_NAME}[{extra}]"' for extra in extras]
     return "Install one of these extras:\n" + "\n".join(commands)

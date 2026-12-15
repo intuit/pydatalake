@@ -613,6 +613,10 @@ class DuckDBBackend(Backend):
             if self._is_s3_access_denied(exc):
                 raise DirectS3AccessDeniedError() from exc
             raise
+        # Outside the try blocks, so a hook's error is never taken for an S3 denial.
+        for table in tables:
+            for hook in _site.direct_read_hooks:
+                hook(table, self)
         conn = self._get_connection()
 
         if not self._delta_loaded and "delta_scan" in rewritten.lower():
@@ -628,9 +632,6 @@ class DuckDBBackend(Backend):
             if tables and self._is_s3_access_denied(exc):
                 raise DirectS3AccessDeniedError() from exc
             raise
-        for hook in _site.direct_read_hooks:
-            for table in tables:
-                hook(table)
         return nw.from_native(arrow_table)
 
     async def execute_async(self, query: str, **kwargs) -> nw.DataFrame:

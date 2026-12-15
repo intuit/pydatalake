@@ -12,8 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
+from pydatalake import _constants
 from pydatalake._constants import DEFAULT_AWS_PROFILE, DEFAULT_DBX_PROFILE
-from pydatalake._lazy import _WHEEL_NAME, lazy_import
+from pydatalake._lazy import lazy_import
 from pydatalake.auth import aws_credential_state
 from pydatalake.cli._internal.connection_status import (
     ALL_CONNECTIONS,
@@ -47,7 +48,7 @@ Outcome = tuple[DisplayState, str | None]
 
 
 def _missing(package: str, extra: str) -> Outcome:
-    return _FAILED, f'{package} not installed — pip install "{_WHEEL_NAME}[{extra}]"'
+    return _FAILED, f'{package} not installed — pip install "{_constants.PACKAGE_NAME}[{extra}]"'
 
 
 @dataclass(frozen=True, slots=True)

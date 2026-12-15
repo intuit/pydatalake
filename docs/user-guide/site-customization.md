@@ -221,15 +221,16 @@ _site.surfaced_warnings.append(RestrictedDataWarning)
 
 ### Direct S3 reads
 
-Functions in `pydatalake._site.direct_read_hooks` are called as `hook(table)` after the
-DuckDB backend has read a catalog table's files straight from S3. Use it to warn or log.
+Functions in `pydatalake._site.direct_read_hooks` are called as `hook(table, backend)`
+before the DuckDB backend runs a query that reads a catalog table's files straight from S3,
+once for each such table. Use it to warn or log. An exception from the hook stops the query.
 
 ```python
 class DirectReadWarning(UserWarning): ...
 
 
-def warn_direct_read(table):
-    warnings.warn(DirectReadWarning(f"{table} was read directly from S3"))
+def warn_direct_read(table, backend):
+    warnings.warn(DirectReadWarning(f"{table} is read directly from S3"))
 
 
 _site.direct_read_hooks.append(warn_direct_read)
@@ -272,6 +273,27 @@ The source runs at the top level of the cluster's Python session. It must:
 - leave a pandas DataFrame of at most `max_rows` rows in `_pdf`
 - print nothing that starts with `ROWS:`
 
+### Before a cluster query
+
+Functions in `pydatalake._site.cluster_query_preparers` are called as
+`prepare(sql, executor)` before each `sparkremote` query. To start something the query
+needs, call `executor.ensure_context_setup(code, language)`; `language` is `"python"`
+(default) or `"scala"`. The code runs once per execution context, and again whenever a new
+context is created.
+
+```python
+def start_session(sql, executor):
+    if "acme_fn(" in sql:
+        executor.ensure_context_setup("import com.acme.Session\nSession.start()", "scala")
+
+
+_site.cluster_query_preparers.append(start_session)
+```
+
+An exception from a preparer, or from the setup code it runs, stops the query. Setup that
+fails while a context is being recreated mid-query is only logged; the next query runs it
+again and raises the error. The `%%pdl_remote_sql` magic does not use builders or preparers.
+
 ### CLI commands
 
 In `pydatalake_site/cli.py`, register commands on the pydatalake Typer app. A command or
@@ -293,7 +315,7 @@ discovery = typer.Typer(help="Search the ACME data catalog.")
 app.add_typer(discovery, name="discovery")
 ```
 
-### Help links
+### Help links and messages
 
 The docs and support links at the bottom of `pdl --help`:
 
@@ -303,6 +325,18 @@ from pydatalake import _constants
 _constants.DOCS_URL = "https://docs.acme.example/pydatalake"
 _constants.SUPPORT_URL = "#acme-data-help"
 ```
+
+Two messages can be reworded for your deployment:
+
+```python
+# Appended to every Google sign-in error.
+_constants.GOOGLE_AUTH_HELP = "Run `acme-google login` to sign in."
+# Shown when S3 refuses the DuckDB backend's direct read of a catalog table.
+_constants.DIRECT_S3_DENIED_MESSAGE = "Access denied. Use backend='athena' for lake tables."
+```
+
+"Install this extra" hints name `PACKAGE_NAME`, so the package must offer the same extras
+as pydatalake (`athena`, `duckdb`, `dbx`, `bigquery`, `local`).
 
 ### Agent skills
 

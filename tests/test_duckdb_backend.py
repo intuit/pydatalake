@@ -1404,27 +1404,29 @@ class TestDirectS3AccessDenied:
 
 
 class TestSiteHooks:
-    def test_direct_read_hooks_run_once_per_table_after_the_read(self, monkeypatch):
+    def test_direct_read_hooks_run_before_the_read(self, monkeypatch):
         seen = []
-        monkeypatch.setattr(_site, "direct_read_hooks", [seen.append])
-        backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
-        backend._conn = MagicMock()
-        backend._delta_loaded = True
-        backend._conn.execute.return_value.to_arrow_table.return_value = pa.table({"a": [1]})
-
-        backend.execute("SELECT * FROM db.tbl AS a JOIN db.tbl AS b ON a.a = b.a")
-
-        assert seen == ["db.tbl"]
-
-    def test_direct_read_hooks_do_not_run_when_the_read_fails(self, monkeypatch):
-        seen = []
-        monkeypatch.setattr(_site, "direct_read_hooks", [seen.append])
+        monkeypatch.setattr(_site, "direct_read_hooks", [lambda table, b: seen.append((table, b))])
         backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
         backend._conn = MagicMock()
         backend._delta_loaded = True
         backend._conn.execute.side_effect = RuntimeError("boom")
 
         with pytest.raises(RuntimeError, match="boom"):
-            backend.execute("SELECT * FROM db.tbl")
+            backend.execute("SELECT * FROM db.tbl AS a JOIN db.tbl AS b ON a.a = b.a")
 
-        assert seen == []
+        # Once per table, with the backend, even though the read failed.
+        assert seen == [("db.tbl", backend)]
+
+    def test_a_hook_error_stops_the_read(self, monkeypatch):
+        def refuse(table, backend):
+            # Worded like an S3 denial: it must still reach the caller unchanged.
+            raise FutureWarning(f"{table} is read directly (403 Forbidden)")
+
+        monkeypatch.setattr(_site, "direct_read_hooks", [refuse])
+        backend = _setup_backend({"db.tbl": {**_LAKE_TABLE, "storage_format": "delta"}})
+        backend._conn = MagicMock()
+
+        with pytest.raises(FutureWarning, match="db.tbl"):
+            backend.execute("SELECT * FROM db.tbl")
+        backend._conn.execute.assert_not_called()

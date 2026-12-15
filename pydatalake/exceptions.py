@@ -1,3 +1,6 @@
+from pydatalake import _constants
+
+
 class BinaryNotFoundError(Exception):
     """
     Raised when a required binary executable cannot be found.
@@ -73,7 +76,10 @@ class MutationNotAllowedError(QueryRefusedError):
 class GoogleAuthError(Exception):
     """Raised when Google OAuth token loading, refresh, or scope check fails."""
 
-    pass
+    def __str__(self) -> str:
+        message = super().__str__()
+        hint = _constants.GOOGLE_AUTH_HELP
+        return f"{message} {hint}" if message and hint else message
 
 
 class GoogleSheetError(Exception):
@@ -115,8 +121,4 @@ class DirectS3AccessDeniedError(Exception):
     """
 
     def __init__(self) -> None:
-        super().__init__(
-            "Access denied: S3 refused the duckdb backend's direct read of a catalog "
-            "table. If access is granted through the catalog (for example Lake "
-            "Formation), use backend='athena'."
-        )
+        super().__init__(_constants.DIRECT_S3_DENIED_MESSAGE)

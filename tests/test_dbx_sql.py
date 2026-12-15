@@ -2,6 +2,7 @@
 
 import base64
 import os
+import threading
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -26,6 +27,7 @@ def _mock_sdk_modules():
 
     compute = MagicMock()
     compute.Language.PYTHON = "python"
+    compute.Language.SCALA = "scala"
     compute.State.RUNNING = "RUNNING"
 
     return {
@@ -63,14 +65,23 @@ def _make_executor(cluster_id="test-cluster-123", profile=None):
 
 
 def _set_execute_responses(mock_client, responses):
-    """Make the mock cluster return the given stdout values, one per execute call."""
+    """Make the mock cluster answer each execute call with the next response.
+
+    A response is the command's stdout, ``("error", cause)`` for an error
+    result, or ``("raise", message)`` for a command whose wait raises.
+    """
     counter = {"i": 0}
 
     def _factory(*args, **kwargs):
-        result = MagicMock()
-        result.results.result_type.value = "text"
-        result.results.data = responses[counter["i"]]
+        response = responses[counter["i"]]
         counter["i"] += 1
+        kind, payload = response if isinstance(response, tuple) else ("text", response)
+        if kind == "raise":
+            raise RuntimeError(payload)
+        result = MagicMock()
+        result.results.result_type.value = kind
+        result.results.data = payload
+        result.results.cause = payload
         return result
 
     mock_client.command_execution.execute.return_value.result = _factory
@@ -262,35 +273,92 @@ class TestDatabricksSQLExecutor:
         with pytest.raises(RemoteExecutionError, match="NameError"):
             executor._execute("foo()")
 
-    def test_context_not_found_retry(self):
-        """Auto-recreates context on ContextNotFound error."""
+    @pytest.mark.parametrize("language", ["python", "scala"])
+    def test_context_not_found_retry(self, language):
+        """Auto-recreates context on ContextNotFound error, keeping the language."""
         with patch.dict("sys.modules", _mock_sdk_modules()):
             executor, mock_client = _make_executor()
+            executor._context_id = "ctx-expired"
+            _set_execute_responses(
+                mock_client, [("raise", "ContextNotFound: ctx-expired"), "hello"]
+            )
 
-        executor._context_id = "ctx-expired"
+            assert executor._execute("code", language=language) == "hello"
 
-        # First call raises ContextNotFound, second succeeds
-        ok_result = MagicMock()
-        ok_result.results.result_type.value = "text"
-        ok_result.results.data = "hello"
-
-        call_count = [0]
-
-        def side_effect(*args, **kwargs):
-            waiter = MagicMock()
-            if call_count[0] == 0:
-                call_count[0] += 1
-                waiter.result.side_effect = Exception("ContextNotFound: ctx-expired")
-                return waiter
-            waiter.result.return_value = ok_result
-            return waiter
-
-        mock_client.command_execution.execute.side_effect = side_effect
-
-        result = executor._execute("print('hello')")
-        assert result == "hello"
-        # Context should have been recreated
         mock_client.command_execution.create.assert_called_once()
+        sent = mock_client.command_execution.execute.call_args_list
+        assert [c.kwargs["language"] for c in sent] == [language, language]
+
+    def test_context_recovery_reuses_a_context_another_thread_replaced(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            executor._context_id = "ctx-old"
+            ok = MagicMock()
+            ok.results.result_type.value = "text"
+            ok.results.data = "ok"
+
+            def expired(*args, **kwargs):
+                executor._context_id = "ctx-new"  # another thread already recovered
+                raise RuntimeError("ContextNotFound: ctx-old")
+
+            waiters = [MagicMock(), MagicMock()]
+            waiters[0].result.side_effect = expired
+            waiters[1].result.return_value = ok
+            mock_client.command_execution.execute.side_effect = waiters
+
+            assert executor._execute("code") == "ok"
+
+        mock_client.command_execution.create.assert_not_called()
+        sent = mock_client.command_execution.execute.call_args_list
+        assert [c.kwargs["context_id"] for c in sent] == ["ctx-old", "ctx-new"]
+
+    def test_close_waits_for_the_context_lock(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, _ = _make_executor()
+        executor._context_id = "ctx-1"
+        executor._execute = MagicMock(return_value="")  # skip close()'s remote cleanup
+
+        with executor._context_lock:
+            closer = threading.Thread(target=executor.close)
+            closer.start()
+            closer.join(timeout=0.2)
+            assert closer.is_alive()
+        closer.join()
+
+        assert executor._context_id is None
+
+    def test_new_context_replays_setup(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            executor._context_setup = (("setup()", "scala"),)
+            _set_execute_responses(mock_client, ["", "ok"])
+
+            assert executor._execute("code") == "ok"
+
+        sent = mock_client.command_execution.execute.call_args_list
+        assert [(c.kwargs["language"], c.kwargs["command"]) for c in sent] == [
+            ("scala", "setup()"),
+            ("python", "code"),
+        ]
+
+    def test_failed_setup_replay_does_not_block_the_command(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            executor._context_setup = (("setup()", "scala"),)
+            _set_execute_responses(mock_client, [("error", "boom"), "ok"])
+
+            assert executor._execute("code") == "ok"
+
+    @pytest.mark.parametrize(
+        ("kwargs", "language"), [({}, "python"), ({"language": "scala"}, "scala")]
+    )
+    def test_execute_language(self, kwargs, language):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            _set_execute_responses(mock_client, ["ok"])
+            assert executor._execute("code", **kwargs) == "ok"
+
+        assert mock_client.command_execution.execute.call_args.kwargs["language"] == language
 
     def test_empty_result(self):
         """Returns empty DataFrame when query returns 0 rows."""
@@ -665,3 +733,62 @@ class TestClusterQueryBuilders:
         assert seen == [("SELECT 1", 7)]
         assert "_pdf = custom(_sql)\n\n_nrows = len(_pdf)" in code
         assert "spark.sql(_sql)" not in code
+
+
+class TestContextSetup:
+    """Per-context setup, and the site hook that can request it."""
+
+    def test_setup_runs_once_per_context_and_again_in_a_new_one(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            _set_execute_responses(mock_client, ["", "", ""])
+
+            executor.ensure_context_setup("start()", language="scala")
+            executor.ensure_context_setup("start()", language="scala")
+            executor._context_id = None  # the context expired or was closed
+            executor._execute("code")
+
+        sent = mock_client.command_execution.execute.call_args_list
+        assert [(c.kwargs["language"], c.kwargs["command"]) for c in sent] == [
+            ("scala", "start()"),
+            ("scala", "start()"),
+            ("python", "code"),
+        ]
+
+    def test_failed_setup_raises_and_is_tried_again(self):
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, mock_client = _make_executor()
+            _set_execute_responses(mock_client, [("error", "no jar"), ""])
+
+            with pytest.raises(RemoteExecutionError, match="no jar"):
+                executor.ensure_context_setup("start()")
+            executor.ensure_context_setup("start()")
+
+        assert executor._context_setup_done == (("start()", "python"),)
+
+    def test_preparers_run_before_the_query_is_sent(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            _site, "cluster_query_preparers", [lambda sql, ex: calls.append((sql, ex))]
+        )
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, _ = _make_executor()
+        with patch.object(executor, "_execute", return_value="ROWS:0") as execute:
+            executor.run_sql("SELECT 1")
+
+        assert calls == [("SELECT 1", executor)]
+        execute.assert_called()
+
+    def test_a_preparer_error_stops_the_query(self, monkeypatch):
+        def refuse(sql, executor):
+            raise RemoteExecutionError("setup failed")
+
+        monkeypatch.setattr(_site, "cluster_query_preparers", [refuse])
+        with patch.dict("sys.modules", _mock_sdk_modules()):
+            executor, _ = _make_executor()
+        with (
+            patch.object(executor, "_execute") as execute,
+            pytest.raises(RemoteExecutionError, match="setup failed"),
+        ):
+            executor.run_sql("SELECT 1")
+        execute.assert_not_called()

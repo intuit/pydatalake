@@ -24,6 +24,15 @@ PACKAGE_NAME = "pydatalake"
 # version from. ``None`` uses PyPI.
 PACKAGE_INDEX_URL: str | None = None
 
+# Message of ``DirectS3AccessDeniedError``.
+DIRECT_S3_DENIED_MESSAGE = (
+    "Access denied: S3 refused the duckdb backend's direct read of a catalog "
+    "table. If access is granted through the catalog (for example Lake "
+    "Formation), use backend='athena'."
+)
+# Appended to every ``GoogleAuthError``, e.g. the command that signs the user in.
+GOOGLE_AUTH_HELP = ""
+
 # Links shown in the CLI help footer.
 DOCS_URL = "https://github.com/intuit/pydatalake"
 SUPPORT_URL = "https://github.com/intuit/pydatalake/issues"

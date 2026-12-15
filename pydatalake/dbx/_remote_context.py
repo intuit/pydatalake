@@ -21,10 +21,11 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from pydatalake.dbx._auth import raise_if_auth_error
@@ -38,6 +39,9 @@ _logger = logging.getLogger(__name__)
 _RESIZE_WAIT_STATES = {"RESIZING", "STARTING", "PENDING", "RESTARTING"}
 _RESIZE_POLL_INTERVAL_S = 15
 _RESIZE_MAX_WAIT_S = 600
+
+# A (code, language) command that sets up per-context state, e.g. a session.
+_SetupCommand = tuple[str, Literal["python", "scala"]]
 
 # Driver-file transport. The Commands API caps a command's stdout (~50k chars),
 # so large payloads can't ride a single base64 print — they are written to a
@@ -56,7 +60,8 @@ class _RemoteContext:
 
     Subclasses must set the following attributes in their own ``__init__``:
     ``_cluster_id``, ``_profile``, ``_host``, ``_client``, ``_context_id``,
-    ``_cluster_resolved``, ``_session_id``, ``_cluster_explicit``.
+    ``_cluster_resolved``, ``_session_id``, ``_cluster_explicit``,
+    ``_context_lock`` (a ``threading.RLock``).
     """
 
     _cluster_id: str | None
@@ -69,6 +74,15 @@ class _RemoteContext:
     # True when the user named the cluster directly (vs. an env/config default);
     # suppresses auto-redirect to a different RUNNING cluster.
     _cluster_explicit: bool
+    # Serialises context creation and per-context setup across threads
+    # (``sql_async`` runs queries on worker threads). Reentrant: setup runs
+    # commands, which re-enter ``_ensure_context``. Held while a cluster starts,
+    # so ``close()`` from another thread waits for that.
+    _context_lock: threading.RLock
+    # Setup commands replayed in every new context (after expiry or close()),
+    # and the ones that have succeeded in the current context.
+    _context_setup: tuple[_SetupCommand, ...] = ()
+    _context_setup_done: tuple[_SetupCommand, ...] = ()
 
     def _get_client(self):
         """Return a lazy-initialized WorkspaceClient."""
@@ -162,6 +176,9 @@ class _RemoteContext:
     def _ensure_context(self, on_state: Callable[[str], None] | None = None) -> None:
         """Create or reuse an execution context on the cluster.
 
+        A new context replays the registered context setup. Holds
+        ``_context_lock``, so concurrent callers share one context.
+
         Parameters
         ----------
         on_state : callable, optional
@@ -170,49 +187,70 @@ class _RemoteContext:
             execution context is created. Lets :meth:`connect` surface a live
             status line; lazy callers pass nothing and see no UI change.
         """
-        self._resolve_cluster()
+        with self._context_lock:
+            self._resolve_cluster()
 
-        if self._context_id is not None:
-            return
-
-        from databricks.sdk.service.compute import Language, State
-
-        def notify(state: str) -> None:
-            # Status reporting must never abort the connection it is narrating.
-            if on_state is None:
+            if self._context_id is not None:
                 return
+
+            from databricks.sdk.service.compute import Language, State
+
+            def notify(state: str) -> None:
+                # Status reporting must never abort the connection it is narrating.
+                if on_state is None:
+                    return
+                try:
+                    on_state(state)
+                except Exception:
+                    _logger.debug("on_state callback raised, ignoring", exc_info=True)
+
+            w = self._get_client()
+            deadline = time.monotonic() + _RESIZE_MAX_WAIT_S
+            while True:
+                cluster = w.clusters.get(self._cluster_id)
+                notify(cluster.state.value)
+                if cluster.state == State.RUNNING:
+                    break
+                if cluster.state.value in _RESIZE_WAIT_STATES and time.monotonic() < deadline:
+                    _logger.warning(
+                        "Cluster %s is %s, retrying in %ds...",
+                        self._cluster_id,
+                        cluster.state.value,
+                        _RESIZE_POLL_INTERVAL_S,
+                    )
+                    time.sleep(_RESIZE_POLL_INTERVAL_S)
+                else:
+                    raise ClusterNotRunningError(
+                        f"Cluster {self._cluster_id} is in state {cluster.state.value}, "
+                        f"expected RUNNING"
+                    )
+
+            notify("CREATING_CONTEXT")
+            ctx = w.command_execution.create(
+                cluster_id=self._cluster_id, language=Language.PYTHON
+            ).result()
+            self._context_id = ctx.id
+            _logger.info("Created execution context %s on cluster %s", ctx.id, self._cluster_id)
+            self._replay_context_setup()
+
+    def _replay_context_setup(self) -> None:
+        """Re-run every registered setup command in a newly created context.
+
+        A failed command is logged, not raised, so commands that don't need
+        its state still run. It stays out of ``_context_setup_done``, so a
+        caller that needs it runs it again and surfaces the real error.
+        """
+        self._context_setup_done = ()
+        for command in self._context_setup:
+            code, language = command
             try:
-                on_state(state)
+                self._execute(code, language=language, show_status=False)
             except Exception:
-                _logger.debug("on_state callback raised, ignoring", exc_info=True)
-
-        w = self._get_client()
-        deadline = time.monotonic() + _RESIZE_MAX_WAIT_S
-        while True:
-            cluster = w.clusters.get(self._cluster_id)
-            notify(cluster.state.value)
-            if cluster.state == State.RUNNING:
-                break
-            if cluster.state.value in _RESIZE_WAIT_STATES and time.monotonic() < deadline:
                 _logger.warning(
-                    "Cluster %s is %s, retrying in %ds...",
-                    self._cluster_id,
-                    cluster.state.value,
-                    _RESIZE_POLL_INTERVAL_S,
+                    "Context setup failed in context %s", self._context_id, exc_info=True
                 )
-                time.sleep(_RESIZE_POLL_INTERVAL_S)
             else:
-                raise ClusterNotRunningError(
-                    f"Cluster {self._cluster_id} is in state {cluster.state.value}, "
-                    f"expected RUNNING"
-                )
-
-        notify("CREATING_CONTEXT")
-        ctx = w.command_execution.create(
-            cluster_id=self._cluster_id, language=Language.PYTHON
-        ).result()
-        self._context_id = ctx.id
-        _logger.info("Created execution context %s on cluster %s", ctx.id, self._cluster_id)
+                self._context_setup_done = (*self._context_setup_done, command)
 
     def connect(self) -> None:
         """Establish the execution context, or kick off a cold start and return.
@@ -280,8 +318,15 @@ class _RemoteContext:
             f"Re-run [cyan]%pdl_connect[/cyan] in a few minutes once it's RUNNING.[/bold]"
         )
 
-    def _execute(self, code: str, timeout: int = 600, *, show_status: bool = True) -> str:
-        """Execute Python on the cluster and return stdout.
+    def _execute(
+        self,
+        code: str,
+        timeout: int = 600,
+        *,
+        show_status: bool = True,
+        language: Literal["python", "scala"] = "python",
+    ) -> str:
+        """Execute code on the cluster and return stdout.
 
         Surfaces a live status line while the command is ``Queued`` (cluster
         scaling up / contended) or ``Running`` (slow query), and recovers from
@@ -296,18 +341,25 @@ class _RemoteContext:
             (download/upload/cleanup) pass ``False`` — they fire many tiny
             commands already covered by the outer download progress bar, so a
             per-command spinner would just spawn churn.
+        language : {"python", "scala"}
+            REPL the command runs in. One execution context accepts both, and
+            they share its Spark session.
         """
         from databricks.sdk.service.compute import Language
 
-        self._ensure_context()
+        sdk_language = getattr(Language, language.upper())
+
+        with self._context_lock:
+            self._ensure_context()
+            context_id = self._context_id
         w = self._get_client()
         last_status: dict = {"value": None}  # mutated by the status callback
 
         def _run():
             waiter = w.command_execution.execute(
                 cluster_id=self._cluster_id,
-                context_id=self._context_id,
-                language=Language.PYTHON,
+                context_id=context_id,
+                language=sdk_language,
                 command=code,
             )
             with self._command_status_reporter(last_status, show=show_status) as on_poll:
@@ -327,34 +379,42 @@ class _RemoteContext:
         except Exception as exc:
             if type(exc).__name__ == "ContextNotFound" or "ContextNotFound" in str(exc):
                 _logger.warning("Context expired, recreating...")
-                self._context_id = None
-                self._ensure_context()
+                with self._context_lock:
+                    # Another thread may already have replaced the expired context.
+                    if self._context_id == context_id:
+                        self._context_id = None
+                    self._ensure_context()
+                    context_id = self._context_id
                 result = _run()
             else:
                 raise
 
         results = result.results
-        if results and getattr(results, "result_type", None):
-            if results.result_type.value == "error":
-                cause = getattr(results, "cause", "") or getattr(results, "summary", "") or ""
-                raise RemoteExecutionError(f"Execution error on cluster: {cause}")
+        if (
+            results
+            and getattr(results, "result_type", None)
+            and results.result_type.value == "error"
+        ):
+            cause = getattr(results, "cause", "") or getattr(results, "summary", "") or ""
+            raise RemoteExecutionError(f"Execution error on cluster: {cause}")
 
         return getattr(results, "data", "") or ""
 
     def close(self) -> None:
         """Destroy the remote execution context. Safe to call multiple times."""
-        if (
-            self._client is not None
-            and self._context_id is not None
-            and self._cluster_id is not None
-        ):
-            try:
-                self._client.command_execution.destroy(
-                    cluster_id=self._cluster_id, context_id=self._context_id
-                )
-            except Exception:
-                _logger.debug("Failed to destroy context %s", self._context_id, exc_info=True)
-            self._context_id = None
+        with self._context_lock:
+            if (
+                self._client is not None
+                and self._context_id is not None
+                and self._cluster_id is not None
+            ):
+                try:
+                    self._client.command_execution.destroy(
+                        cluster_id=self._cluster_id, context_id=self._context_id
+                    )
+                except Exception:
+                    _logger.debug("Failed to destroy context %s", self._context_id, exc_info=True)
+                self._context_id = None
 
     # ------------------------------------------------------------------
     # Driver-file transport (shared by SQL execution and value marshalling)

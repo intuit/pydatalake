@@ -10,7 +10,8 @@ import base64
 import logging
 import os
 import re
-from typing import TYPE_CHECKING
+import threading
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 import pandas as pd
@@ -18,7 +19,7 @@ import pandas as pd
 from pydatalake import _site
 from pydatalake._lazy import install_extras_hint
 from pydatalake.dbx import _config
-from pydatalake.dbx._remote_context import _RemoteContext
+from pydatalake.dbx._remote_context import _RemoteContext, _SetupCommand
 
 if TYPE_CHECKING:
     from databricks.sdk import WorkspaceClient
@@ -64,6 +65,7 @@ class DatabricksSQLExecutor(_RemoteContext):
         self._context_id: str | None = None
         self._session_id = uuid4().hex[:8]
         self._cluster_resolved: bool = False
+        self._context_lock = threading.RLock()
 
     def run_sql(self, sql: str, max_rows: int = 100_000, timeout: int = 600) -> pd.DataFrame:
         """Execute SQL and return results as a pandas DataFrame."""
@@ -83,6 +85,8 @@ class DatabricksSQLExecutor(_RemoteContext):
         )
 
         _logger.info("Executing SQL on cluster %s: %s", self._cluster_id, sql[:200])
+        for prepare in _site.cluster_query_preparers:
+            prepare(sql, self)
         stdout = self._execute(code, timeout=timeout)
 
         row_match = re.search(r"ROWS:(\d+)", stdout)
@@ -111,6 +115,26 @@ class DatabricksSQLExecutor(_RemoteContext):
             if code is not None:
                 return code
         return f"_pdf = spark.sql(_sql).limit({max_rows}).toPandas()"
+
+    def ensure_context_setup(
+        self, code: str, language: Literal["python", "scala"] = "python"
+    ) -> None:
+        """Run *code* once in the current context, and again in every new one.
+
+        Use it for state a query needs in the context, such as a session. An
+        error from the command is raised and the command is not registered, so
+        the next call tries again.
+        """
+        command: _SetupCommand = (code, language)
+        with self._context_lock:
+            self._ensure_context()
+            if command in self._context_setup_done:
+                return
+            self._execute(code, language=language, show_status=False)
+            if command not in self._context_setup:
+                self._context_setup = (*self._context_setup, command)
+            if command not in self._context_setup_done:
+                self._context_setup_done = (*self._context_setup_done, command)
 
     def _download_file(self, driver_path: str) -> str:
         """Download a driver file via the shared chunked-download transport."""

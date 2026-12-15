@@ -171,3 +171,20 @@ def test_a_command_group_replaces_a_command_of_the_same_name():
     app.add_typer(group, name="teams")
 
     assert CliRunner().invoke(app, ["teams"]).output.strip() == "site"
+
+
+def test_messages_and_install_hints_follow_the_site_settings(monkeypatch):
+    from pydatalake import _constants
+    from pydatalake._lazy import install_extras_hint
+    from pydatalake.exceptions import DirectS3AccessDeniedError, GoogleAuthError
+
+    assert str(GoogleAuthError("Token expired.")) == "Token expired."
+    assert 'pip install "pydatalake[duckdb]"' in install_extras_hint("duckdb")
+
+    monkeypatch.setattr(_constants, "GOOGLE_AUTH_HELP", "Run `acme login`.")
+    monkeypatch.setattr(_constants, "DIRECT_S3_DENIED_MESSAGE", "Use athena.")
+    monkeypatch.setattr(_constants, "PACKAGE_NAME", "acme-pydatalake")
+
+    assert str(GoogleAuthError("Token expired.")) == "Token expired. Run `acme login`."
+    assert str(DirectS3AccessDeniedError()) == "Use athena."
+    assert 'pip install "acme-pydatalake[duckdb]"' in install_extras_hint("duckdb")

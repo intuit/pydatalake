@@ -13,8 +13,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from pydatalake.backends.base import SqlDialect
+    from pydatalake.backends.duckdb import DuckDBBackend
     from pydatalake.core._fetcher import DataFetcher
     from pydatalake.dbx._cluster import ClusterInfo
+    from pydatalake.dbx._sql import DatabricksSQLExecutor
 
 SITE_MODULE = "pydatalake_site"
 
@@ -31,15 +33,19 @@ fetcher_options: dict[str, object] = {}
 # Warning categories the CLI prints. It silences every other warning.
 surfaced_warnings: list[type[Warning]] = []
 
-# Called as ``hook(table)`` after the DuckDB backend has read a catalog table's
-# files straight from S3. ``table`` is ``"database.table"``.
-direct_read_hooks: list[Callable[[str], None]] = []
+# Called as ``hook(table, backend)`` before the DuckDB backend runs a query that
+# reads a catalog table's files straight from S3. ``table`` is ``"database.table"``.
+direct_read_hooks: list[Callable[[str, DuckDBBackend], None]] = []
 
 # Builders for the code that runs a query on a Databricks cluster. Each is called
 # as ``build(sql, max_rows)`` and returns Python source that turns the cluster-side
 # variable ``_sql`` into a pandas DataFrame named ``_pdf`` of at most ``max_rows``
 # rows, or ``None`` to pass. The first non-``None`` result is used.
 cluster_query_builders: list[Callable[[str, int], str | None]] = []
+
+# Called as ``prepare(sql, executor)`` before a query is sent to a Databricks
+# cluster, for example to call ``executor.ensure_context_setup(...)``.
+cluster_query_preparers: list[Callable[[str, DatabricksSQLExecutor], None]] = []
 
 # Ranks Databricks clusters: lower is preferred, and a cluster is never swapped
 # for one with a higher rank. ``None`` ranks all clusters equally.

@@ -41,6 +41,7 @@ import logging
 import os
 import pickle
 import sys
+import threading
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
@@ -186,6 +187,7 @@ class RemoteSession(_RemoteContext):
         self._client: WorkspaceClient | None = None
         self._context_id: str | None = None
         self._cluster_resolved: bool = False
+        self._context_lock = threading.RLock()
         self._session_id = uuid4().hex[:8]
         self._created_get_files = False
 
