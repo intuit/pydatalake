@@ -9,6 +9,13 @@ Entries after 0.1.0 are generated from pull request titles by
 
 <!-- git-cliff: end of header -->
 
+## 0.3.2 - 2026-12-15
+
+### Added
+
+- **Breaking:** Site hooks for cluster context setup, direct reads and messages ([#33](https://github.com/intuit/pydatalake/pull/33))
+
+
 ## 0.3.1 - 2026-12-15
 
 ### Added
