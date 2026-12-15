@@ -9,13 +9,15 @@ can use.
 request. Here it only *verifies* credentials and raises an actionable error if
 they are missing or expired; it never launches a login flow. Deployments that
 wrap a corporate SSO helper can set :data:`credential_refresher` to a callable
-that refreshes credentials in place.
+that refreshes credentials in place, or :data:`credential_validator` to replace
+the check.
 """
 
 import logging
 from collections.abc import Callable
 from typing import Literal
 
+from pydatalake import _constants
 from pydatalake._constants import DEFAULT_AWS_PROFILE
 from pydatalake.exceptions import AuthenticationError
 
@@ -31,6 +33,11 @@ _STS_TIMEOUT_SECONDS = 5
 # the keyword arguments ``aws_profile``, ``aws_account_id``, ``aws_role`` and
 # ``force``; see the site customization guide.
 credential_refresher: Callable[..., None] | None = None
+
+# Optional replacement for the whole check, for a site whose credential helper is
+# the source of truth. When set, :func:`validate_credentials` only calls it, with
+# the same keyword arguments as ``credential_refresher``: no probe, no refresher.
+credential_validator: Callable[..., None] | None = None
 
 # AWS error codes that mean the credentials themselves are genuinely bad -- a real
 # re-auth is required. Anything else an STS probe can raise (connection/read
@@ -104,9 +111,11 @@ def session_profile(aws_profile: str) -> str | None:
 
     The default profile maps to ``None`` so boto3 uses its standard credential
     chain (environment variables, ``AWS_PROFILE``, ``~/.aws``, instance role)
-    instead of requiring a ``default`` profile to exist.
+    instead of requiring a ``default`` profile to exist. A site can switch this
+    off with ``_constants.DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN``.
     """
-    return None if aws_profile == DEFAULT_AWS_PROFILE else aws_profile
+    uses_chain = _constants.DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN
+    return None if uses_chain and aws_profile == DEFAULT_AWS_PROFILE else aws_profile
 
 
 def aws_credential_state(aws_profile: str = DEFAULT_AWS_PROFILE) -> AwsCredentialState:
@@ -171,7 +180,8 @@ def validate_credentials(
     Credentials are resolved by the standard boto3 chain. This function does not
     log you in: if no valid credentials are found it raises, telling you how to
     obtain them. Set :data:`credential_refresher` to plug in a site-specific
-    refresh helper, which is invoked once before the final check.
+    refresh helper, which is invoked once before the final check, or
+    :data:`credential_validator` to replace the check altogether.
 
     Parameters
     ----------
@@ -185,13 +195,23 @@ def validate_credentials(
         AWS profile whose credentials are checked.
     force_auth : bool, default=False
         Run :data:`credential_refresher` even when the current credentials
-        still look valid. Ignored when no refresher is configured.
+        still look valid, or pass ``force=True`` to :data:`credential_validator`.
+        Ignored when neither is configured.
 
     Raises
     ------
     AuthenticationError
         If no valid credentials are available for *aws_profile*.
     """
+    if credential_validator is not None:
+        credential_validator(
+            aws_profile=aws_profile,
+            aws_account_id=aws_account_id,
+            aws_role=aws_role,
+            force=force_auth,
+        )
+        return
+
     if force_auth and credential_refresher is not None:
         credential_refresher(
             aws_profile=aws_profile, aws_account_id=aws_account_id, aws_role=aws_role, force=True

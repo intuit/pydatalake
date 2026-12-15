@@ -43,6 +43,9 @@ DEFAULT_DATABASE = "default"
 DEFAULT_DATA_SOURCE = "AwsDataCatalog"  # the standard Glue catalog name
 DEFAULT_WORKGROUP = "primary"  # the workgroup every Athena account starts with
 DEFAULT_AWS_PROFILE = "default"
+# Whether the default profile means boto3's standard credential chain. Set to
+# ``False`` to always pass the profile by name, so only that profile is used.
+DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN = True
 DEFAULT_REGION = os.environ.get("AWS_DEFAULT_REGION", "us-east-1")
 DEFAULT_AWS_ACCOUNT_ID: str | None = None
 DEFAULT_AWS_ROLE: str | None = None

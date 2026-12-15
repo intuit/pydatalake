@@ -267,3 +267,36 @@ class TestDefaultProfile:
                 validate_credentials()
         assert "profile" not in str(excinfo.value)
         assert "`aws sso login`" in str(excinfo.value)
+
+
+class TestCredentialValidator:
+    """A site can replace the whole check."""
+
+    @pytest.mark.parametrize("force_auth", [True, False])
+    def test_validator_replaces_the_probe_and_the_refresher(self, monkeypatch, force_auth):
+        validator, refresher = Mock(), Mock()
+        monkeypatch.setattr(auth_mod, "credential_validator", validator)
+        monkeypatch.setattr(auth_mod, "credential_refresher", refresher)
+        with patch.object(auth_mod, "is_authenticated") as probe:
+            validate_credentials("000000000000", "my_role", "p", force_auth=force_auth)
+        validator.assert_called_once_with(
+            aws_profile="p", aws_account_id="000000000000", aws_role="my_role", force=force_auth
+        )
+        probe.assert_not_called()
+        refresher.assert_not_called()
+
+    def test_validator_errors_reach_the_caller(self, monkeypatch):
+        monkeypatch.setattr(
+            auth_mod, "credential_validator", Mock(side_effect=OSError("no helper"))
+        )
+        with pytest.raises(OSError, match="no helper"):
+            validate_credentials()
+
+
+def test_default_profile_can_be_passed_by_name(monkeypatch):
+    import pydatalake._constants as constants
+
+    assert session_profile("default") is None
+    monkeypatch.setattr(constants, "DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN", False)
+    assert session_profile("default") == "default"
+    assert session_profile("corp") == "corp"

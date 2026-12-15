@@ -135,6 +135,29 @@ It is called with keyword arguments. `aws_account_id` and `aws_role` may be `Non
 is `True` when a refresh is requested even though the credentials look valid. Accept `**_`
 so that arguments added later do not break it.
 
+To run the helper on every call to `validate_credentials` instead, set
+`pydatalake.auth.credential_validator`. It takes the same keyword arguments and replaces the
+check: `validate_credentials` calls it and returns, without probing AWS before or after. If
+both are set, the refresher is ignored.
+
+```python
+def validate(*, aws_profile, aws_account_id, aws_role, force, **_):
+    ...  # obtain credentials for this account and role, every time
+
+
+pydatalake.auth.credential_validator = validate
+```
+
+The backends re-raise its errors as `AuthenticationError`. The CLI reports
+`AuthenticationError`, `BinaryNotFoundError` and `subprocess.CalledProcessError` cleanly, so
+raise one of those for a failure the user can act on. The Athena backend still probes AWS
+before each query and validates only when that probe fails; `pdl status` and `pdl ping`
+report what the probe finds.
+
+The `default` profile normally means boto3's credential chain (environment variables,
+`AWS_PROFILE`). If the helper writes the `default` profile and nothing else should be used,
+set `_constants.DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN = False`.
+
 ### Query checks
 
 Functions in `pydatalake._site.query_validators` run on every query, after the built-in
