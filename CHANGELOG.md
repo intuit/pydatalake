@@ -9,6 +9,13 @@ Entries after 0.1.0 are generated from pull request titles by
 
 <!-- git-cliff: end of header -->
 
+## 0.3.3 - 2026-12-15
+
+### Added
+
+- Login --preset and pdl presets; site hooks for login and upgrade ([#40](https://github.com/intuit/pydatalake/pull/40))
+
+
 ## 0.3.2 - 2026-12-15
 
 ### Added
