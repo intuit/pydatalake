@@ -165,7 +165,7 @@ poetry run mkdocs serve
 - Config: `mkdocs.yml`
 - Hand-written pages: `docs/`
 - API reference auto-generation: `scripts/gen_ref_pages.py` (runs at build time via mkdocs-gen-files)
-- Deployment: the docs site is built in CI; publish it to `gh-pages` from a release
+- Deployment: `.github/workflows/docs.yml` deploys the site to GitHub Pages (https://intuit.github.io/pydatalake/) after each successful release, built from the newest release tag. Re-run it from the Actions tab to redeploy
 
 ## Configuration
 

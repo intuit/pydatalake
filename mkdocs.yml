@@ -1,5 +1,6 @@
 site_name: pydatalake
 site_description: Unified data access for Athena and Spark SQL with automatic environment detection
+site_url: https://intuit.github.io/pydatalake/
 repo_url: https://github.com/intuit/pydatalake
 
 theme:
