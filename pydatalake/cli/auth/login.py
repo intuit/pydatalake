@@ -585,10 +585,12 @@ def _login_databricks(
     console.print("[bold]Authenticating with Databricks...[/]")
 
     # 1. Resolve host: flag, then packaged default, then saved config, then prompt.
-    # There is no universal workspace, so ask rather than guess.
+    # There is no universal workspace, so ask rather than guess. --auto and a
+    # non-interactive stdin never prompt: they exit with the "pass --host" error.
     resolved_host = host or DEFAULT_DBX_HOST or get_config_section("databricks").get("host")
     if not resolved_host:
-        resolved_host = _prompt("Databricks workspace URL (https://...)")
+        if not auto and _is_interactive():
+            resolved_host = _prompt("Databricks workspace URL (https://...)")
         if not resolved_host:
             console.print(
                 "[bold red]Error:[/] A Databricks workspace URL is required.\n"
