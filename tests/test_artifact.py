@@ -2,10 +2,11 @@
 
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 from pydatalake.core import _artifact as _artifact_mod
@@ -272,3 +273,86 @@ class TestDownloadArtifact:
             # Cleanup
             if result.exists():
                 result.unlink()
+
+    @mock_aws
+    @patch("pydatalake.core._artifact.validate_credentials")
+    def test_download_artifact_missing_key_removes_temp_file(
+        self, mock_validate, tmp_path, monkeypatch
+    ):
+        """A failed download to a temp file leaves nothing in the temp directory."""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        s3_client = boto3.client("s3", region_name="us-east-1")
+        s3_client.create_bucket(Bucket="test-bucket")
+
+        with pytest.raises(ClientError):
+            download_artifact("test-bucket", "missing/model.pkl")
+
+        assert list(tmp_path.iterdir()) == []
+
+    @patch("pydatalake.core._artifact.validate_credentials")
+    def test_download_artifact_access_denied_removes_temp_file(
+        self, mock_validate, tmp_path, monkeypatch
+    ):
+        """The temp file is removed and the original error is raised unchanged."""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        error = ClientError({"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadObject")
+        mock_client = MagicMock()
+        mock_client.download_file.side_effect = error
+
+        with patch.object(_artifact_mod, "_get_s3_client", return_value=mock_client):
+            with pytest.raises(ClientError) as exc_info:
+                download_artifact("test-bucket", "secret/model.pkl")
+
+        assert exc_info.value is error
+        assert list(tmp_path.iterdir()) == []
+        local_path = Path(mock_client.download_file.call_args.args[2])
+        assert local_path.parent == tmp_path
+        assert local_path.suffix == ".pkl"
+
+    @patch("pydatalake.core._artifact.validate_credentials")
+    def test_download_artifact_interrupted_removes_temp_file(
+        self, mock_validate, tmp_path, monkeypatch
+    ):
+        """An interrupted download (e.g. Ctrl-C) also removes the temp file."""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        mock_client = MagicMock()
+        mock_client.download_file.side_effect = KeyboardInterrupt
+
+        with patch.object(_artifact_mod, "_get_s3_client", return_value=mock_client):
+            with pytest.raises(KeyboardInterrupt):
+                download_artifact("test-bucket", "data/file.csv")
+
+        assert list(tmp_path.iterdir()) == []
+
+    @patch("pydatalake.core._artifact.validate_credentials")
+    def test_download_artifact_temp_file_already_gone(self, mock_validate, tmp_path, monkeypatch):
+        """Cleanup does not mask the download error if the temp file is already gone."""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        error = ClientError({"Error": {"Code": "404", "Message": "Not Found"}}, "HeadObject")
+
+        def fail(bucket, key, filename):
+            Path(filename).unlink()
+            raise error
+
+        mock_client = MagicMock()
+        mock_client.download_file.side_effect = fail
+
+        with patch.object(_artifact_mod, "_get_s3_client", return_value=mock_client):
+            with pytest.raises(ClientError) as exc_info:
+                download_artifact("test-bucket", "missing/file.txt")
+
+        assert exc_info.value is error
+
+    @mock_aws
+    @patch("pydatalake.core._artifact.validate_credentials")
+    def test_download_artifact_failure_keeps_caller_file(self, mock_validate, tmp_path):
+        """A file at a caller-given local_path is not deleted when the download fails."""
+        s3_client = boto3.client("s3", region_name="us-east-1")
+        s3_client.create_bucket(Bucket="test-bucket")
+        download_path = tmp_path / "model.pkl"
+        download_path.write_text("existing content")
+
+        with pytest.raises(ClientError):
+            download_artifact("test-bucket", "missing/model.pkl", download_path)
+
+        assert download_path.read_text() == "existing content"
