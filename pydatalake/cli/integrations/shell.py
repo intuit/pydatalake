@@ -7,6 +7,7 @@ is evaluated on the cluster via RemoteSession, state persisting across inputs.
 from typing import Annotated
 
 import typer
+from rich.markup import escape
 
 from pydatalake.cli import app, console
 from pydatalake.cli._internal.helpers import maybe_print_exception
@@ -43,7 +44,7 @@ def shell(
         )
     except Exception as exc:
         maybe_print_exception()
-        console.print(f"[bold red]Error:[/] {exc}")
+        console.print(f"[bold red]Error:[/] {escape(str(exc))}")
         raise typer.Exit(1) from None
 
     console.print(f"[green]pydatalake: connected to cluster {session._cluster_id}[/]")
