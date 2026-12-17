@@ -53,6 +53,32 @@ from pydatalake.cli import (  # noqa: E402, F401
     query,
 )
 
+_VERSION_FLAGS = frozenset({"--version", "-V"})
+
+
+def _command_name(args: list[str]) -> str:
+    """Return the command a CLI invocation runs.
+
+    Global options can come before the command (``pdl --debug status``), so the
+    command is the first argument that is not an option. ``--version`` / ``-V``
+    are eager and exit before any command runs, so when one comes first it is
+    returned as the command.
+
+    Parameters
+    ----------
+    args : list[str]
+        The CLI arguments, without the program name (``sys.argv[1:]``).
+
+    Returns
+    -------
+    str
+        The command name, the version flag, or ``""`` when there is neither.
+    """
+    for arg in args:
+        if arg in _VERSION_FLAGS or not arg.startswith("-"):
+            return arg
+    return ""
+
 
 def main():
     import sys
@@ -67,8 +93,8 @@ def main():
 
     sync_skills(scope=_auto_scope())
     is_help = _is_help_invocation()
-    command = sys.argv[1] if len(sys.argv) > 1 else ""
-    is_status_cmd = command in {"status", "ping", "version", "--version", "-V"}
+    command = _command_name(sys.argv[1:])
+    is_status_cmd = command in {"status", "ping", "version", *_VERSION_FLAGS}
 
     if is_help:
         print_status_panel(console, force=True)
