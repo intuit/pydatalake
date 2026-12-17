@@ -191,6 +191,66 @@ def test_probe_connections_persists_conclusive_results_only() -> None:
     save.assert_called_once_with("databricks", cli_cs.ConnectionStatus.failed)
 
 
+def _missing_dbx_sdk():
+    config_mod = MagicMock()
+    config_mod.Config.side_effect = ModuleNotFoundError("No module named 'databricks'")
+    return patch.object(live_status, "dbx_config", config_mod)
+
+
+@pytest.mark.parametrize(
+    ("name", "extra", "missing", "config"),
+    [
+        ("databricks", "dbx", _missing_dbx_sdk, _DBX_CONFIG),
+        (
+            "athena",
+            "athena",
+            lambda: patch.object(live_status, "aws_credential_state", return_value="unavailable"),
+            _AWS_CONFIG,
+        ),
+        (
+            "bigquery",
+            "bigquery",
+            lambda: patch.object(
+                live_status, "BigQueryBackend", MagicMock(side_effect=ImportError("no bq"))
+            ),
+            _BQ_CONFIG,
+        ),
+    ],
+    ids=["databricks", "athena", "bigquery"],
+)
+def test_missing_client_package_is_failed_but_not_saved(
+    name: str, extra: str, missing, config: dict
+) -> None:
+    with missing(), patch.object(live_status, "save_status") as save:
+        results = probe_connections(config)
+    result = results[name]
+    assert result.state == "failed"
+    assert f'pip install "pydatalake[{extra}]"' in result.detail
+    assert type(result.detail) is str
+    assert result.missing_extra == extra
+    save.assert_not_called()
+
+
+def test_missing_package_does_not_stop_other_results_being_saved() -> None:
+    probes = {
+        "databricks": MagicMock(return_value=live_status._missing("databricks-sdk", "dbx")),
+        "athena": MagicMock(return_value=("failed", "credentials expired or invalid")),
+    }
+    with (
+        patch.dict(live_status._PROBES, probes),
+        patch.object(live_status, "save_status") as save,
+    ):
+        results = probe_connections({**_DBX_CONFIG, **_AWS_CONFIG})
+    save.assert_called_once_with("athena", cli_cs.ConnectionStatus.failed)
+    assert results["databricks"].missing_extra == "dbx"
+    assert results["athena"].missing_extra is None
+
+
+def test_missing_package_detail_reads_as_before() -> None:
+    state, detail = live_status._missing("boto3", "athena")
+    assert (state, detail) == ("failed", 'boto3 not installed — pip install "pydatalake[athena]"')
+
+
 @pytest.mark.parametrize("name", ["databricks", "athena", "bigquery"])
 def test_stalled_probe_gives_up_after_deadline_and_is_not_saved(name: str) -> None:
     release = threading.Event()
@@ -272,6 +332,80 @@ def test_panel_escapes_markup_in_detail() -> None:
 def test_failed_hint_beats_unreachable() -> None:
     hint = cli_cs._build_hint({"databricks": "failed", "athena": "unreachable"})
     assert "pydatalake auth" in hint
+
+
+def test_missing_package_hint_replaces_reauth_hint() -> None:
+    hint = cli_cs._build_hint(
+        {"databricks": "connected", "athena": "failed", "bigquery": "not_configured"},
+        missing_extras={"athena": "athena"},
+    )
+    assert "pydatalake auth" not in hint
+    assert "re-authenticate" not in hint
+    assert 'pip install "pydatalake\\[athena]"' in hint
+    assert "AWS" in hint
+
+
+def test_missing_package_hint_combines_extras_in_connection_order() -> None:
+    hint = cli_cs._build_hint(
+        {"databricks": "failed", "athena": "failed", "bigquery": "failed"},
+        missing_extras={"bigquery": "bigquery", "databricks": "dbx"},
+    )
+    assert 'pip install "pydatalake\\[dbx,bigquery]"' in hint
+    assert "Databricks and BigQuery" in hint
+    # AWS failed on its credentials, so it still gets the re-auth hint.
+    assert "pydatalake auth --connection aws" in hint
+    assert "re-authenticate AWS" in hint
+
+
+def test_missing_package_hint_beats_unreachable() -> None:
+    hint = cli_cs._build_hint(
+        {"databricks": "unreachable", "athena": "failed"},
+        missing_extras={"athena": "athena"},
+    )
+    assert "pip install" in hint
+    assert "status --live" not in hint
+
+
+@pytest.mark.usefixtures("_no_token_lookups")
+def test_panel_shows_install_hint_for_missing_package() -> None:
+    detail = 'boto3 not installed — pip install "pydatalake[athena]"'
+    live = {
+        "databricks": ProbeResult("connected", None, 0.2),
+        "athena": ProbeResult("failed", detail, 0.01, missing_extra="athena"),
+        "bigquery": ProbeResult("not_configured"),
+    }
+    buf = StringIO()
+    cli_cs.print_status_panel(Console(file=buf, width=120), force=True, live=live)
+    out = buf.getvalue()
+    assert "failed" in out
+    assert detail in out
+    assert "re-authenticate" not in out
+    assert 'Run pip install "pydatalake[athena]" to install the client for AWS' in out
+
+
+@pytest.mark.usefixtures("_no_token_lookups")
+def test_cli_status_live_with_missing_package_shows_install_hint() -> None:
+    live = {
+        "databricks": ProbeResult(
+            "failed",
+            'databricks-sdk not installed — pip install "pydatalake[dbx]"',
+            0.01,
+            missing_extra="dbx",
+        ),
+        "athena": ProbeResult("not_configured"),
+        "bigquery": ProbeResult("not_configured"),
+    }
+    buf = StringIO()
+    with (
+        patch.object(status_mod, "probe_connections", return_value=live),
+        patch.object(status_mod, "load_config", return_value={}),
+        patch.object(status_mod, "console", Console(file=buf, width=200)),
+    ):
+        result = CliRunner().invoke(app, ["status", "--live"])
+    assert result.exit_code == 1
+    out = buf.getvalue()
+    assert "re-authenticate" not in out
+    assert 'Run pip install "pydatalake[dbx]" to install the client for Databricks' in out
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
