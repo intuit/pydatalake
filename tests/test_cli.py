@@ -1992,6 +1992,41 @@ def test_login_databricks_auto_interactive_uses_subprocess():
     assert mock_warehouse.call_args.kwargs.get("auto") is True
 
 
+@pytest.mark.parametrize(
+    ("auto", "interactive"),
+    [(True, True), (True, False), (False, False)],
+    ids=["auto-tty", "auto-headless", "headless"],
+)
+def test_login_databricks_without_host_never_prompts_when_auto_or_headless(
+    auto, interactive, capsys
+):
+    """No --host, default or saved host: --auto or a non-TTY stdin exits instead of prompting."""
+    with (
+        patch("pydatalake.cli.auth.login.get_config_section", return_value={}),
+        patch("pydatalake.cli.auth.login._is_interactive", return_value=interactive),
+        patch("pydatalake.cli.auth.login._prompt") as mock_prompt,
+    ):
+        with pytest.raises(typer.Exit) as exc:
+            _login_databricks(auto=auto)
+
+    assert exc.value.exit_code == 1
+    mock_prompt.assert_not_called()
+    assert "--host" in capsys.readouterr().err
+
+
+def test_login_databricks_without_host_prompts_on_a_tty():
+    """Plain interactive login still asks for the workspace URL when none is known."""
+    with (
+        patch("pydatalake.cli.auth.login.get_config_section", return_value={}),
+        patch("pydatalake.cli.auth.login._is_interactive", return_value=True),
+        patch("pydatalake.cli.auth.login._prompt", return_value="") as mock_prompt,
+    ):
+        with pytest.raises(typer.Exit):
+            _login_databricks()
+
+    mock_prompt.assert_called_once()
+
+
 def test_select_warehouse_auto_picks_without_prompt():
     """_select_warehouse(auto=True) picks running-or-first without prompting (>1 warehouse)."""
     running_wh = MagicMock()
