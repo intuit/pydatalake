@@ -12,6 +12,8 @@ from __future__ import annotations
 import subprocess
 import sys
 
+import pytest
+
 _CHECK = (
     "import {module}, sys; "
     "bad = [m for m in ('pydatalake.cli', 'rich') if m in sys.modules]; "
@@ -20,12 +22,16 @@ _CHECK = (
 
 
 def _assert_clean_import(module: str) -> None:
-    result = subprocess.run(
+    # Popen, not run: the autouse ``_no_live_auth`` fixture in conftest.py replaces
+    # ``subprocess.run`` for the whole session, so ``run`` would return a mock here.
+    with subprocess.Popen(
         [sys.executable, "-c", _CHECK.format(module=module)],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-    )
-    assert result.returncode == 0, result.stderr
+    ) as proc:
+        _, stderr = proc.communicate(timeout=60)
+    assert proc.returncode == 0, stderr
 
 
 def test_remote_session_import_does_not_pull_cli_or_rich():
@@ -34,3 +40,9 @@ def test_remote_session_import_does_not_pull_cli_or_rich():
 
 def test_core_import_does_not_pull_cli_or_rich():
     _assert_clean_import("pydatalake.core")
+
+
+def test_the_check_fails_when_the_import_pulls_cli_and_rich():
+    """``pydatalake.cli`` imports both, so the helper must reject it (it runs a real subprocess)."""
+    with pytest.raises(AssertionError, match="library import pulled in"):
+        _assert_clean_import("pydatalake.cli")
