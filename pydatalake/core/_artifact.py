@@ -109,7 +109,8 @@ def download_artifact(
         The S3 object key
     local_path : str or Path, optional
         The local path to download the artifact to
-        If None, downloads to a temporary file
+        If None, downloads to a temporary file, which is removed again if the
+        download fails
 
     Returns
     -------
@@ -118,6 +119,7 @@ def download_artifact(
     """
     s3_client = _get_s3_client(_check_credentials())
 
+    created_temp_file = local_path is None
     if local_path is None:
         # get suffix from s3_object_key
         suffix = Path(s3_object_key).suffix
@@ -127,6 +129,13 @@ def download_artifact(
     else:
         local_path = Path(local_path)
 
-    s3_client.download_file(s3_bucket, str(s3_object_key), str(local_path))
+    try:
+        s3_client.download_file(s3_bucket, str(s3_object_key), str(local_path))
+    except BaseException:
+        # The caller never gets the path of a temp file we created, so remove it
+        # rather than leave an empty file behind. A caller-given path is theirs.
+        if created_temp_file:
+            local_path.unlink(missing_ok=True)
+        raise
     _logger.info("Downloaded artifact to %s", local_path.resolve())
     return local_path.resolve()
