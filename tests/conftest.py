@@ -31,13 +31,21 @@ def _no_update_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _clean_query_cache():
-    """Clear the disk-based query cache before and after each test."""
-    from pydatalake.core._cache import cache_clear
+def query_cache_dir(tmp_path, monkeypatch):
+    """Give each test its own query cache directory, and return its path.
 
-    cache_clear()
-    yield
-    cache_clear()
+    The default cache directory is ``<tmpdir>/pydatalake_cache``, shared by every
+    pytest-xdist worker, so parallel tests read and deleted each other's entries.
+    ``DataFetcher`` reads ``DEFAULT_CACHE_DIR`` when it is built, so patching the
+    module attribute redirects it. The ``cache_get``/``cache_set``/``cache_clear``
+    defaults are bound at import time and are not affected: tests that call them
+    directly pass this directory.
+    """
+    import pydatalake.core._cache as _cache_mod
+
+    cache_dir = str(tmp_path / "pydatalake_cache")
+    monkeypatch.setattr(_cache_mod, "DEFAULT_CACHE_DIR", cache_dir)
+    return cache_dir
 
 
 @pytest.fixture(autouse=True)
