@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
+from pydatalake._lazy import install_extras_hint
 from pydatalake.cli import app
 
 runner = CliRunner()
@@ -36,3 +37,16 @@ def test_shell_reports_connection_failure():
         result = runner.invoke(app, ["shell"])
     assert result.exit_code != 0
     assert "No cluster_id found." in result.output
+
+
+def test_shell_keeps_extras_brackets_in_install_hint():
+    """Rich reads [dbx] and [local] as style tags unless the error text is escaped."""
+    hint = install_extras_hint("dbx", "local")
+    with patch(
+        "pydatalake.cli.integrations.shell.RemoteSession",
+        side_effect=ImportError(f"databricks-sdk is required but is not installed.\n{hint}"),
+    ):
+        result = runner.invoke(app, ["shell"])
+    assert result.exit_code != 0
+    assert "[dbx]" in result.output
+    assert "[local]" in result.output
