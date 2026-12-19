@@ -47,17 +47,39 @@ _FAILED = ConnectionStatus.failed
 Outcome = tuple[DisplayState, str | None]
 
 
+class _MissingPackage(str):
+    """``failed`` detail for a client package that is not installed.
+
+    A ``str`` so probes keep returning plain ``(state, detail)`` outcomes;
+    ``extra`` is the pydatalake extra that installs the package.
+    """
+
+    extra: str
+
+    def __new__(cls, package: str, extra: str) -> _MissingPackage:
+        detail = super().__new__(
+            cls, f'{package} not installed — pip install "{_constants.PACKAGE_NAME}[{extra}]"'
+        )
+        detail.extra = extra
+        return detail
+
+
 def _missing(package: str, extra: str) -> Outcome:
-    return _FAILED, f'{package} not installed — pip install "{_constants.PACKAGE_NAME}[{extra}]"'
+    return _FAILED, _MissingPackage(package, extra)
 
 
 @dataclass(frozen=True, slots=True)
 class ProbeResult:
-    """Outcome of one probe; ``detail`` explains ``failed``/``unreachable``."""
+    """Outcome of one probe; ``detail`` explains ``failed``/``unreachable``.
+
+    ``missing_extra`` is set when the probe failed only because the client
+    package is not installed: the extra to install, not a credential problem.
+    """
 
     state: DisplayState
     detail: str | None = None
     elapsed_s: float = 0.0
+    missing_extra: str | None = None
 
 
 def _with_deadline(probe: Callable[[], Outcome], seconds: float) -> Outcome:
@@ -155,7 +177,8 @@ def probe_connections(config: dict) -> dict[str, ProbeResult]:
     """Probe each configured connection, in ``ALL_CONNECTIONS`` order.
 
     ``connected``/``failed`` are saved without stamping ``authed_at``;
-    ``unreachable`` is not saved.
+    ``unreachable`` is not saved, and neither is a ``failed`` caused only by a
+    missing client package, which says nothing about the credentials.
     """
     results: dict[str, ProbeResult] = {}
     for name in ALL_CONNECTIONS:
@@ -164,7 +187,13 @@ def probe_connections(config: dict) -> dict[str, ProbeResult]:
             continue
         start = time.monotonic()
         state, detail = _with_deadline(partial(_PROBES[name], config), _DEADLINE_SECONDS)
-        results[name] = ProbeResult(state, detail, time.monotonic() - start)
-        if state != UNREACHABLE:
+        missing_extra = detail.extra if isinstance(detail, _MissingPackage) else None
+        results[name] = ProbeResult(
+            state,
+            None if detail is None else str(detail),
+            time.monotonic() - start,
+            missing_extra,
+        )
+        if state != UNREACHABLE and missing_extra is None:
             save_status(name, state)
     return results

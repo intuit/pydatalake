@@ -91,16 +91,23 @@ def all_connected() -> bool:
     return all(s != ConnectionStatus.failed for s in load_statuses().values())
 
 
-def _build_hint(statuses: Mapping[str, DisplayState]) -> str | None:
+def _build_hint(
+    statuses: Mapping[str, DisplayState],
+    missing_extras: Mapping[str, str] | None = None,
+) -> str | None:
     """Return a context-sensitive hint based on the current connection statuses.
 
-    Priority: ``failed`` (re-authenticate) > ``unreachable`` (check network) >
-    ``not_configured`` (login).
+    Priority: ``failed`` (install the missing client package and/or
+    re-authenticate) > ``unreachable`` (check network) > ``not_configured`` (login).
 
     Parameters
     ----------
     statuses : Mapping[str, DisplayState]
         Mapping of connection name to its current state.
+    missing_extras : Mapping[str, str] or None, optional
+        For ``failed`` connections whose client package is not installed, the
+        pydatalake extra that installs it. These get an install hint in place
+        of the re-authenticate hint.
 
     Returns
     -------
@@ -112,14 +119,25 @@ def _build_hint(statuses: Mapping[str, DisplayState]) -> str | None:
     if not broken:
         return None
 
+    missing_extras = missing_extras or {}
     not_configured = [n for n, s in broken.items() if s == ConnectionStatus.not_configured]
     failed = [n for n, s in broken.items() if s == ConnectionStatus.failed]
 
     if failed:
-        names = " and ".join(_DISPLAY_NAMES[n] for n in failed)
-        cli_name = _CLI_CONNECTION_NAMES[failed[0]]
-        flag = f" --connection {cli_name}" if len(failed) == 1 else ""
-        return f"Run [bold]pydatalake auth{flag}[/bold] to re-authenticate {names}"
+        hints: list[str] = []
+        missing = [n for n in ALL_CONNECTIONS if n in failed and n in missing_extras]
+        if missing:
+            extras = ",".join(missing_extras[n] for n in missing)
+            command = escape(f'pip install "{_constants.PACKAGE_NAME}[{extras}]"')
+            names = " and ".join(_DISPLAY_NAMES[n] for n in missing)
+            hints.append(f"Run [bold]{command}[/bold] to install the client for {names}")
+        auth_failed = [n for n in failed if n not in missing]
+        if auth_failed:
+            names = " and ".join(_DISPLAY_NAMES[n] for n in auth_failed)
+            cli_name = _CLI_CONNECTION_NAMES[auth_failed[0]]
+            flag = f" --connection {cli_name}" if len(auth_failed) == 1 else ""
+            hints.append(f"Run [bold]pydatalake auth{flag}[/bold] to re-authenticate {names}")
+        return "\n".join(hints)
 
     if UNREACHABLE in broken.values():
         return "Check your network connection, then retry [bold]pydatalake status --live[/bold]"
@@ -247,7 +265,12 @@ def print_status_panel(
             label,
         )
 
-    hint = _build_hint(statuses)
+    missing_extras = (
+        {name: r.missing_extra for name, r in live.items() if r.missing_extra}
+        if live is not None
+        else None
+    )
+    hint = _build_hint(statuses, missing_extras)
     body: Table | Group = table
     if hint:
         body = Group(table, "", hint)
