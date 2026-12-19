@@ -381,3 +381,32 @@ Set these in `pydatalake_site/cli.py`, since only the CLI syncs skills.
   `PACKAGE_NAME` to the site package so a new site release refreshes them.
 - A skill the site added stays installed after the site package is removed. Run
   `pdl uninstall-skills` first to remove it.
+
+## What a site module can call
+
+Besides pydatalake's public API, a site module can import the names below. Removing or
+renaming one is a breaking change.
+
+| Import from | Names | For |
+|---|---|---|
+| `pydatalake.cli` | `app`, `console`, `main` | The Typer app, the Rich console and the `pdl` entry point |
+| `pydatalake.cli.auth.login` | `login`, `resolve_login_connection`, `check_databricks_cli`, `login_databricks`, `login_athena`, `print_config` | The `login` command and its steps, for a site's own `login` |
+| `pydatalake.cli.maintenance.upgrade` | `InstallMethod`, `detect_install_method`, `run_post_upgrade_step` | A site's own `upgrade` |
+| `pydatalake.cli.integrations.skills` | `uninstall_skills` | The `uninstall-skills` command |
+| `pydatalake.cli._internal.helpers` | `handle_error`, `format_error`, `maybe_print_exception` | Reporting an error the way the built-in commands do |
+| `pydatalake.cli._internal.connection_status` | `ConnectionStatus`, `ATHENA`, `save_status`, `mark_authenticated` | Recording what `pdl status` shows for a connection |
+| `pydatalake.cli._internal.update_check` | `fetch_latest_version` | The newest version of `PACKAGE_NAME` on its index |
+| `pydatalake.cli._internal.token_expiry` | `humanize` | Seconds as text, such as `1h 5m` |
+| `pydatalake.dbx._config` | `update`, `replace_sections`, `get_athena_config`, `get_team`, `set_team`, `dump_toml` | Reading and writing `~/.pydatalake.toml` |
+| `pydatalake._constants` | `TeamPreset`, `TEAM_PRESETS` and the defaults listed below | The loaded presets and the current defaults |
+| `pydatalake._skill_sync` | `ScopeStr` | The type of a skill scope option |
+| `pydatalake._lazy` | `lazy_import` | Deferring an import until first use |
+| `pydatalake.sql._env` | `is_databricks` | Whether the code is running on Databricks |
+
+The defaults are `DEFAULT_DBX_HOST`, `DEFAULT_DBX_PROFILE`, `DEFAULT_DBX_SERVER_HOSTNAME`,
+`DEFAULT_DBX_HTTP_PATH`, `DEFAULT_DATABASE`, `DEFAULT_DATA_SOURCE`, `DEFAULT_WORKGROUP`,
+`DEFAULT_REGION`, `DEFAULT_AWS_PROFILE`, `DEFAULT_AWS_ACCOUNT_ID`, `DEFAULT_AWS_ROLE`,
+`DEFAULT_BIGQUERY_PROJECT` and `DEFAULT_BIGQUERY_DATASET`.
+
+Do not import a `pydatalake.cli` module at the top of `pydatalake_site/__init__.py` or of a
+module it imports: `import pydatalake` would then load the CLI.

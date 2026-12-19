@@ -1023,6 +1023,14 @@ def _resolve_login_connection(
     return value
 
 
+# Steps a site's own ``login`` command can reuse (docs/user-guide/site-customization.md).
+resolve_login_connection = _resolve_login_connection
+check_databricks_cli = _check_databricks_cli
+login_databricks = _login_databricks
+login_athena = _login_athena
+print_config = _print_config
+
+
 @app.command(rich_help_panel="Auth & Setup")
 def login(
     host: Annotated[str | None, typer.Option(help="Databricks workspace URL")] = None,

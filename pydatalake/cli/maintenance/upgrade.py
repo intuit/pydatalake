@@ -98,6 +98,12 @@ def _detect_install_method() -> _InstallMethod:
     return _InstallMethod.pip
 
 
+# For a site's own ``upgrade`` command (docs/user-guide/site-customization.md).
+InstallMethod = _InstallMethod
+detect_install_method = _detect_install_method
+run_post_upgrade_step = _run_post_upgrade_step
+
+
 @app.command(rich_help_panel="Maintenance")
 def upgrade(
     force: bool = typer.Option(
