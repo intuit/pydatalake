@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
@@ -992,6 +993,57 @@ class TestPartitionResolution:
             backend._resolve_files_for_table(
                 "db", "table", meta, partition_filters={"partition_date": "2099-01-01"}
             )
+
+    @staticmethod
+    def _backend_with_malformed_partition(bad_values: list[str]):
+        """Return a backend and table whose Glue partitions include one malformed entry."""
+        from pydatalake.backends.duckdb import _TableMeta
+
+        base = "s3://bucket/hive/db.db/table"
+        meta = _TableMeta(location=base, storage_format="parquet", partition_keys=["year", "month"])
+        partitions = [
+            {
+                "Values": values,
+                "StorageDescriptor": {"Location": f"{base}/" + "/".join(values)},
+            }
+            for values in (["2024", "01"], bad_values, ["2024", "02"])
+        ]
+        mock_glue = MagicMock()
+        mock_glue.get_partitions.return_value = {"Partitions": partitions}
+        mock_s3 = MagicMock()
+        mock_s3.get_paginator.return_value.paginate.side_effect = lambda **kwargs: [
+            _s3_list_response([kwargs["Prefix"] + "file1.parquet"])
+        ]
+        backend = _make_backend()
+        backend._session = MagicMock()
+        backend._session.client.side_effect = lambda svc: mock_glue if svc == "glue" else mock_s3
+        return backend, meta
+
+    @pytest.mark.parametrize("bad_values", [["2025"], ["2025", "01", "02"]])
+    def test_malformed_partition_does_not_fail_filtered_reads(self, caplog, bad_values):
+        backend, meta = self._backend_with_malformed_partition(bad_values)
+
+        with caplog.at_level(logging.WARNING, logger="pydatalake"):
+            files = backend._resolve_files_for_table(
+                "db", "table", meta, partition_filters={"month": "01"}
+            )
+
+        assert files == ["s3://bucket/hive/db.db/table/year=2024/month=01/file1.parquet"]
+        assert f"1 malformed partition(s) of db.table, e.g. values {bad_values}" in caplog.text
+
+    def test_filter_matching_only_a_malformed_partition_raises(self):
+        backend, meta = self._backend_with_malformed_partition(["2025"])
+
+        with pytest.raises(RuntimeError, match=r"No partitions found for db\.table"):
+            backend._resolve_files_for_table(
+                "db", "table", meta, partition_filters={"year": "2025"}
+            )
+
+    def test_malformed_latest_partition_error_names_table_and_partition(self):
+        backend, meta = self._backend_with_malformed_partition(["2025"])
+
+        with pytest.raises(RuntimeError, match=r"latest partition of db\.table: values \['2025'\]"):
+            backend._resolve_files_for_table("db", "table", meta)
 
     def test_empty_partition_raises(self):
         backend = _make_backend()

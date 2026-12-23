@@ -62,6 +62,11 @@ class _TableMeta:
     partition_keys: list[str]
 
 
+def _describe_mismatch(partition: dict, meta: _TableMeta) -> str:
+    """Describe a Glue partition whose values do not line up with the partition keys."""
+    return f"values {partition['Values']} do not match partition keys {meta.partition_keys}"
+
+
 class DuckDBBackend(Backend):
     """Backend that queries S3 tables directly via DuckDB.
 
@@ -344,13 +349,29 @@ class DuckDBBackend(Backend):
         partitions: list[dict],
         meta: _TableMeta,
         filters: dict[str, str],
+        table: str,
     ) -> list[dict]:
-        """Filter Glue partitions by matching partition key=value pairs."""
+        """Filter Glue partitions by matching partition key=value pairs.
+
+        A partition whose value count differs from the table's partition keys
+        cannot be matched to a filter, so it is skipped with a warning.
+        """
         matched = []
+        malformed = []
         for p in partitions:
+            if len(p["Values"]) != len(meta.partition_keys):
+                malformed.append(p)
+                continue
             values = dict(zip(meta.partition_keys, p["Values"], strict=True))
             if all(values.get(k, "").lower() == v.lower() for k, v in filters.items()):
                 matched.append(p)
+        if malformed:
+            _logger.warning(
+                "Skipped %d malformed partition(s) of %s, e.g. %s",
+                len(malformed),
+                table,
+                _describe_mismatch(malformed[0], meta),
+            )
         return matched
 
     def _get_all_partitions(self, database: str, table: str) -> list[dict]:
@@ -402,7 +423,9 @@ class DuckDBBackend(Backend):
             raise RuntimeError(f"No partitions found for {database}.{table}")
 
         if partition_filters:
-            partitions = self._filter_partitions(all_partitions, meta, partition_filters)
+            partitions = self._filter_partitions(
+                all_partitions, meta, partition_filters, f"{database}.{table}"
+            )
             if not partitions:
                 sample_vals = sorted([p["Values"] for p in all_partitions], reverse=True)[:5]
                 hint = ", ".join(str(v) for v in sample_vals)
@@ -417,6 +440,12 @@ class DuckDBBackend(Backend):
         # Sort descending to get latest (or best match)
         partitions.sort(key=lambda p: p["Values"], reverse=True)
         latest = partitions[0]
+        if len(latest["Values"]) != len(meta.partition_keys):
+            raise RuntimeError(
+                f"Malformed latest partition of {database}.{table}: "
+                f"{_describe_mismatch(latest, meta)}. "
+                "Filter on a partition key to read another partition."
+            )
 
         # Build candidate S3 prefixes:
         # 1. Constructed from base location + key=value (handles stale sub-partitions)
