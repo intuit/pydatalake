@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use pydatalake in your work, please cite it using the metadata below."
+type: software
+title: pydatalake
+abstract: >-
+  Write one query, run it anywhere: unified data access across Athena,
+  Databricks, DuckDB and BigQuery.
+authors:
+  - given-names: Avik
+    family-names: Basu
+    affiliation: Intuit
+    orcid: "https://orcid.org/0009-0002-4489-378X"
+repository-code: "https://github.com/intuit/pydatalake"
+url: "https://intuit.github.io/pydatalake/"
+license: Apache-2.0
+keywords:
+  - athena
+  - databricks
+  - duckdb
+  - bigquery
+  - spark
+  - sql
+  - dataframe
+  - narwhals
+  - data-engineering
