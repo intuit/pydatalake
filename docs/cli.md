@@ -484,7 +484,7 @@ pydatalake jdbc-setup --ide datagrip           # pycharm (default), intellij, or
 
 Both backends refresh credentials automatically before writing the datasource, so refreshing an expired token is a single command — just re-run `pydatalake jdbc-setup <backend>`. After refreshing, delete the previous entry from your IDE's Database tool to avoid stale connections piling up.
 
-Athena mode (`backend=athena`) reads `[athena]` from `~/.pydatalake.toml` (region, AWS profile, workgroup, data_source) and merges an entry into `dataSources.xml` idempotently — re-running with the same config updates the existing entry in place (matched by a deterministic UUID5). The driver's `Catalog` property is set to your configured `data_source` (default `AwsDataCatalog`), so unqualified SQL like `SELECT * FROM schema.table` resolves against that catalog in the IDE.
+Athena mode (`backend=athena`) reads `[athena]` from `~/.pydatalake.toml` (region, AWS profile, workgroup, data_source) and merges an entry into `dataSources.xml` idempotently — re-running with the same config updates the existing entry in place (matched by a deterministic UUID5). The driver's `Catalog` property is set to your configured `data_source` (default `AwsDataCatalog`), so unqualified SQL like `SELECT * FROM schema.table` resolves against that catalog in the IDE. With `aws_profile = "default"` the driver uses the standard AWS credential chain, so no `default` profile needs to exist.
 
 Databricks mode (`backend=sqlwarehouse`) reads `[databricks_sql]` (`server_hostname`, `http_path`, optional `catalog`/`schema`) and writes a Databricks datasource with a short-lived access token minted from your Databricks CLI profile.
 

@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from pydatalake import _constants
 from pydatalake._ide import (
     ATHENA_AUTH_PROVIDER,
     ATHENA_DRIVER_REF,
     ATHENA_JDBC_DRIVER_CLASS,
     DBX_DRIVER_REF,
     DBX_JDBC_DRIVER_CLASS,
+    NO_AUTH_PROVIDER,
     build_athena_datasource,
     build_databricks_sqlwarehouse_datasource,
     merge_datasource,
@@ -49,14 +51,14 @@ def _property_map(parent: ET.Element, container: str) -> dict[str, str]:
 def test_build_athena_datasource_structure() -> None:
     ds = build_athena_datasource(
         region="us-west-2",
-        aws_profile="default",
+        aws_profile="corp",
         workgroup="primary",
         name="Athena (pydatalake)",
     )
     assert ds.tag == "data-source"
     assert ds.get("source") == "LOCAL"
     assert ds.get("name") == "Athena (pydatalake)"
-    assert ds.get("uuid") == stable_uuid("athena", "us-west-2", "default", "primary")
+    assert ds.get("uuid") == stable_uuid("athena", "us-west-2", "corp", "primary")
 
     assert ds.findtext("driver-ref") == ATHENA_DRIVER_REF
     assert ds.findtext("jdbc-driver") == ATHENA_JDBC_DRIVER_CLASS
@@ -66,10 +68,33 @@ def test_build_athena_datasource_structure() -> None:
     assert ds.findtext("working-dir") == "$ProjectFileDir$"
 
     jdbc_extra = _property_map(ds, "jdbc-additional-properties")
-    assert jdbc_extra == {"Profile": "default"}
+    assert jdbc_extra == {"Profile": "corp"}
 
     driver_props = _property_map(ds, "driver-properties")
     assert driver_props == {"WorkGroup": "primary"}
+
+
+def test_build_athena_datasource_default_profile_uses_the_credential_chain() -> None:
+    ds = build_athena_datasource(
+        region="us-west-2", aws_profile="default", workgroup="primary", name="Athena"
+    )
+    assert ds.find("jdbc-additional-properties") is None
+    assert ds.findtext("auth-provider") == NO_AUTH_PROVIDER
+    assert _property_map(ds, "driver-properties") == {
+        "WorkGroup": "primary",
+        "CredentialsProvider": "DefaultChain",
+    }
+    # Unchanged, so entries written by earlier versions are updated in place.
+    assert ds.get("uuid") == stable_uuid("athena", "us-west-2", "default", "primary")
+
+
+def test_build_athena_datasource_default_profile_by_name(monkeypatch) -> None:
+    monkeypatch.setattr(_constants, "DEFAULT_PROFILE_USES_CREDENTIAL_CHAIN", False)
+    ds = build_athena_datasource(
+        region="us-west-2", aws_profile="default", workgroup="primary", name="Athena"
+    )
+    assert _property_map(ds, "jdbc-additional-properties") == {"Profile": "default"}
+    assert ds.findtext("auth-provider") == ATHENA_AUTH_PROVIDER
 
 
 def test_build_athena_datasource_preserves_case() -> None:
@@ -86,7 +111,7 @@ def test_build_athena_datasource_preserves_case() -> None:
 def test_build_athena_datasource_sets_default_catalog() -> None:
     ds = build_athena_datasource(
         region="us-west-2",
-        aws_profile="default",
+        aws_profile="corp",
         workgroup="primary",
         name="Athena",
         data_source="AwsDataCatalog",

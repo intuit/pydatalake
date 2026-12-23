@@ -10,6 +10,8 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .auth import session_profile
+
 # ---------------------------------------------------------------------------
 # XML constants (captured from a PyCharm-generated Athena data source)
 # ---------------------------------------------------------------------------
@@ -17,6 +19,7 @@ from pathlib import Path
 ATHENA_DRIVER_REF = "athena"
 ATHENA_JDBC_DRIVER_CLASS = "com.amazon.athena.jdbc.AthenaDriver"
 ATHENA_AUTH_PROVIDER = "dg.aws.profile"
+NO_AUTH_PROVIDER = "no-auth"
 DBX_DRIVER_REF = "databricks"
 DBX_JDBC_DRIVER_CLASS = "com.databricks.client.jdbc.Driver"
 
@@ -70,7 +73,9 @@ def build_athena_datasource(
     region : str
         AWS region (e.g. ``"us-west-2"``).
     aws_profile : str
-        AWS profile name from ``~/.aws/credentials``.
+        AWS profile name from ``~/.aws/credentials``. ``"default"`` makes the
+        driver use the standard AWS credential chain, as the library does, so
+        no ``default`` profile needs to exist.
     workgroup : str
         Athena workgroup name.
     name : str
@@ -98,14 +103,21 @@ def build_athena_datasource(
     ET.SubElement(ds, "jdbc-driver").text = ATHENA_JDBC_DRIVER_CLASS
     ET.SubElement(ds, "jdbc-url").text = f"jdbc:awsathena://AwsRegion={region}"
 
-    props = ET.SubElement(ds, "jdbc-additional-properties")
-    ET.SubElement(props, "property", {"name": "Profile", "value": aws_profile})
+    profile = session_profile(aws_profile)
+    if profile:
+        props = ET.SubElement(ds, "jdbc-additional-properties")
+        ET.SubElement(props, "property", {"name": "Profile", "value": profile})
 
-    ET.SubElement(ds, "auth-provider").text = ATHENA_AUTH_PROVIDER
+    ET.SubElement(ds, "auth-provider").text = ATHENA_AUTH_PROVIDER if profile else NO_AUTH_PROVIDER
     ET.SubElement(ds, "working-dir").text = "$ProjectFileDir$"
 
     driver_props = ET.SubElement(ds, "driver-properties")
     ET.SubElement(driver_props, "property", {"name": "WorkGroup", "value": workgroup})
+    if not profile:
+        # Without a profile the driver refuses to connect unless a provider is named.
+        ET.SubElement(
+            driver_props, "property", {"name": "CredentialsProvider", "value": "DefaultChain"}
+        )
     if data_source:
         ET.SubElement(driver_props, "property", {"name": "Catalog", "value": data_source})
 

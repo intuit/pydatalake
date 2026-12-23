@@ -403,12 +403,16 @@ def test_writes_expected_xml(tmp_path: Path) -> None:
     ds = sources[0]
     assert ds.get("name") == "Athena (pydatalake)"
     assert ds.findtext("jdbc-driver") == "com.amazon.athena.jdbc.AthenaDriver"
-    assert ds.findtext("auth-provider") == "dg.aws.profile"
+    assert ds.findtext("auth-provider") == "no-auth"
 
     driver_props = ds.find("driver-properties")
     assert driver_props is not None
     wg = {p.get("name"): p.get("value") for p in driver_props.findall("property")}
-    assert wg == {"WorkGroup": "primary", "Catalog": "AwsDataCatalog"}
+    assert wg == {
+        "WorkGroup": "primary",
+        "CredentialsProvider": "DefaultChain",
+        "Catalog": "AwsDataCatalog",
+    }
 
 
 def test_catalog_override_from_config(tmp_path: Path) -> None:
