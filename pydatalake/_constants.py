@@ -14,9 +14,12 @@ key rather than silently guessing a value.
 """
 
 import dataclasses
+import logging
 import os
 import tomllib
 from pathlib import Path
+
+_logger = logging.getLogger(__name__)
 
 # Package identity
 PACKAGE_NAME = "pydatalake"
@@ -139,7 +142,24 @@ class TeamPreset:
 # IAM roles, which are deployment-specific by nature. Point
 # ``PYDATALAKE_TEAMS_FILE`` at your own file to share one across a team.
 TEAMS_FILE_ENV_VAR = "PYDATALAKE_TEAMS_FILE"
-DEFAULT_TEAMS_FILE = Path.home() / ".pydatalake-teams.toml"
+
+
+def home_dir() -> Path:
+    """Return the user's home directory, for paths built at import time.
+
+    ``Path.home()`` raises when ``HOME`` is unset and the user has no passwd
+    entry, as in a container running under an arbitrary UID. Such a user has no
+    files to read, so return a path below the null device instead: reads find
+    nothing there and writes fail, rather than either one using the working
+    directory.
+    """
+    try:
+        return Path.home()
+    except RuntimeError:
+        return Path(os.devnull)
+
+
+DEFAULT_TEAMS_FILE = home_dir() / ".pydatalake-teams.toml"
 
 
 def _teams_file() -> Path:
@@ -149,7 +169,13 @@ def _teams_file() -> Path:
     :data:`DEFAULT_TEAMS_FILE` (``~/.pydatalake-teams.toml``).
     """
     override = os.environ.get(TEAMS_FILE_ENV_VAR)
-    return Path(override).expanduser() if override else DEFAULT_TEAMS_FILE
+    if not override:
+        return DEFAULT_TEAMS_FILE
+    try:
+        return Path(override).expanduser()
+    except RuntimeError as exc:  # no home directory for "~" or "~user"
+        _logger.warning("Cannot expand %s=%s: %s", TEAMS_FILE_ENV_VAR, override, exc)
+        return Path(override)
 
 
 def _load_team_presets() -> dict[str, TeamPreset]:
@@ -157,8 +183,9 @@ def _load_team_presets() -> dict[str, TeamPreset]:
 
     Returns an empty mapping when the file is absent -- presets are optional,
     and ``pydatalake login`` falls back to its interactive flow without them.
-    A malformed or unreadable file is also treated as "no presets" so a bad
-    config can never stop the package from importing.
+    This runs at import, so a bad file must never raise: an unreadable or
+    malformed file yields no presets and a malformed entry is skipped, each with
+    a logged warning.
 
     The TOML file uses nested sub-tables per team::
 
@@ -178,11 +205,21 @@ def _load_team_presets() -> dict[str, TeamPreset]:
     path = _teams_file()
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        _logger.warning("Ignoring team presets: cannot read %s: %s", path, exc)
         return {}
     presets: dict[str, TeamPreset] = {}
     for name, sections in data.items():
         if not isinstance(sections, dict):
+            _logger.warning("Ignoring team preset %r in %s: not a table", name, path)
+            continue
+        bad = [k for k in ("databricks", "aws") if not isinstance(sections.get(k, {}), dict)]
+        if bad:
+            _logger.warning(
+                "Ignoring team preset %r in %s: %s must be a table", name, path, " and ".join(bad)
+            )
             continue
         dbx = sections.get("databricks", {})
         aws = sections.get("aws")  # None when sub-table is omitted

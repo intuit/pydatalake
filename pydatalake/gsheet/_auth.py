@@ -10,9 +10,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from pydatalake._constants import home_dir
 from pydatalake.exceptions import GoogleAuthError
 
-_DEFAULT_TOKEN_PATH = Path.home() / ".google-drive-mcp" / "oauth_token.json"
+_DEFAULT_TOKEN_PATH = home_dir() / ".google-drive-mcp" / "oauth_token.json"
 _REQUIRED_FIELDS = ("token", "refresh_token", "token_uri", "client_id", "client_secret")
 
 SCOPE_SHEETS = "https://www.googleapis.com/auth/spreadsheets"

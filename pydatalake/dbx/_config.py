@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 import tomllib
-from pathlib import Path
 from typing import Any
 
-CONFIG_PATH = Path.home() / ".pydatalake.toml"
+from pydatalake._constants import home_dir
+
+CONFIG_PATH = home_dir() / ".pydatalake.toml"
 
 _DATABRICKS_KEYS = {"host", "profile", "cluster_id"}
 

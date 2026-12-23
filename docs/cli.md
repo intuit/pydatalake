@@ -127,7 +127,8 @@ role = "my_analyst_role"
 Either table may also set `access_help`: text shown when a user cannot reach the team's
 Databricks resources, or when the team's AWS sign-in fails.
 
-With no presets file, `pydatalake presets` reports none. Use `pydatalake login --preset <name>` to
+With no presets file, `pydatalake presets` reports none. A file that cannot be read, or a preset
+that is not made of tables, is ignored with a warning. Use `pydatalake login --preset <name>` to
 authenticate with a preset.
 
 ## `pydatalake auth`

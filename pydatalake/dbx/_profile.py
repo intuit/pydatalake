@@ -14,11 +14,12 @@ import os
 import shutil
 from pathlib import Path
 
+from pydatalake._constants import home_dir
 from pydatalake.dbx._host import _token_cache_host_key
 
 #: Default Databricks CLI config file. Owned by the CLI/SDK; we only read it, and
 #: write solely on an explicit ``--reset-profile``.
-DATABRICKS_CFG_PATH = Path.home() / ".databrickscfg"
+DATABRICKS_CFG_PATH = home_dir() / ".databrickscfg"
 
 #: Environment variable the Databricks CLI uses to override the config file.
 _CFG_PATH_ENV = "DATABRICKS_CONFIG_FILE"

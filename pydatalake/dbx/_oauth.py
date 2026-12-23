@@ -28,10 +28,10 @@ import time
 import webbrowser
 from datetime import UTC
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
+from pydatalake._constants import home_dir
 from pydatalake._lazy import lazy_import
 from pydatalake.dbx._config import get as get_config
 from pydatalake.exceptions import AuthenticationError
@@ -47,7 +47,7 @@ OAuthClient = lazy_import("databricks.sdk.oauth", "OAuthClient")
 _OAUTH_PORT = int(os.environ.get("PYDATALAKE_OAUTH_PORT", "8020"))
 _CLIENT_ID = "databricks-cli"
 _AUTH_TIMEOUT_SECONDS = 90  # 1.5 minutes
-_CLI_TOKEN_CACHE_PATH = Path.home() / ".databricks" / "token-cache.json"
+_CLI_TOKEN_CACHE_PATH = home_dir() / ".databricks" / "token-cache.json"
 
 
 # Re-exported from the dependency-free ``_host`` module so existing importers

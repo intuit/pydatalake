@@ -1,5 +1,12 @@
 """Tests for _constants module."""
 
+import logging
+import os
+import subprocess
+import sys
+
+import pytest
+
 from pydatalake._constants import (
     DEFAULT_AWS_PROFILE,
     DEFAULT_DATA_SOURCE,
@@ -121,11 +128,43 @@ class TestTeamPresetsLoading:
         monkeypatch.setenv(TEAMS_FILE_ENV_VAR, str(tmp_path / "absent.toml"))
         assert _load_team_presets() == {}
 
-    def test_malformed_file_yields_no_presets(self, tmp_path, monkeypatch):
+    def test_absent_file_does_not_warn(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setenv(TEAMS_FILE_ENV_VAR, str(tmp_path / "absent.toml"))
+        with caplog.at_level(logging.WARNING, logger="pydatalake"):
+            _load_team_presets()
+        assert caplog.records == []
+
+    @pytest.mark.parametrize(
+        "content",
+        [b"this is not = valid = toml", b'[t.aws]\nrole = "\xff"\n'],
+        ids=["bad-toml", "not-utf8"],
+    )
+    def test_malformed_file_warns_and_yields_no_presets(
+        self, tmp_path, monkeypatch, caplog, content
+    ):
         bad = tmp_path / "teams.toml"
-        bad.write_text("this is not = valid = toml")
+        bad.write_bytes(content)
         monkeypatch.setenv(TEAMS_FILE_ENV_VAR, str(bad))
-        assert _load_team_presets() == {}
+        with caplog.at_level(logging.WARNING, logger="pydatalake"):
+            assert _load_team_presets() == {}
+        assert str(bad) in caplog.text
+
+    @pytest.mark.parametrize("section", ["aws", "databricks"])
+    def test_preset_with_a_non_table_section_is_skipped(
+        self, tmp_path, monkeypatch, caplog, section
+    ):
+        f = tmp_path / "teams.toml"
+        f.write_text(f'[demo]\n{section} = "reader"\n[real.databricks]\nhost = "https://h"\n')
+        monkeypatch.setenv(TEAMS_FILE_ENV_VAR, str(f))
+        with caplog.at_level(logging.WARNING, logger="pydatalake"):
+            assert set(_load_team_presets()) == {"real"}
+        assert f"'demo' in {f}: {section} must be a table" in caplog.text
+
+    def test_override_for_an_unknown_user_warns(self, monkeypatch, caplog):
+        monkeypatch.setenv(TEAMS_FILE_ENV_VAR, "~no-such-user-pdl/teams.toml")
+        with caplog.at_level(logging.WARNING, logger="pydatalake"):
+            assert _load_team_presets() == {}
+        assert "~no-such-user-pdl/teams.toml" in caplog.text
 
     def test_loads_a_user_supplied_preset(self, tmp_path, monkeypatch):
         f = tmp_path / "teams.toml"
@@ -192,3 +231,24 @@ def test_reload_team_presets_updates_the_mapping_in_place(tmp_path, monkeypatch)
     finally:
         presets.clear()
         presets.update(before)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="patches the pwd module")
+def test_library_imports_without_a_home_directory():
+    """A container under an arbitrary UID may have neither HOME nor a passwd entry."""
+    script = (
+        "import pwd\n"
+        "def no_entry(uid): raise KeyError(uid)\n"
+        "pwd.getpwuid = no_entry\n"
+        "import pydatalake.core, pydatalake.dbx._oauth, pydatalake.dbx._profile\n"
+        "import pydatalake.gsheet._auth\n"
+        "from pydatalake.dbx._config import load_config\n"
+        "assert load_config() == {}\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("HOME", TEAMS_FILE_ENV_VAR)}
+    # Popen, not run: conftest.py's autouse fixture replaces subprocess.run with a mock.
+    with subprocess.Popen(
+        [sys.executable, "-c", script], stderr=subprocess.PIPE, text=True, env=env
+    ) as proc:
+        _, stderr = proc.communicate(timeout=60)
+    assert proc.returncode == 0, stderr
